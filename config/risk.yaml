@@ -1,0 +1,81 @@
+# ==============================================================================
+# config/risk.yaml — Konfigurasi Manajemen Risiko, Sizing, Cooldown & Kill-Switch
+# Sumber keputusan: D-016 (parameter risiko awal dikunci sebelum backtest),
+#                   D-020 (komentar eksplisit pada setiap parameter).
+# ==============================================================================
+
+# Pengaturan ukuran posisi (position sizing).
+sizing:
+  # Metode sizing yang digunakan untuk menentukan kuantitas order.
+  # Opsi valid : "atr" | "fractional_kelly"
+  # Default    : "atr" (D-016: Fractional Kelly nonaktif di MVP)
+  # Validasi   : "fractional_kelly" ditolak bila `fractional_kelly_enabled` bernilai false.
+  method: "atr"
+
+  # Persentase maksimum ekuitas akun yang boleh dirisikokan per satu trade (jarak ke stop-loss).
+  # Satuan     : persen ekuitas | Rentang valid: (0.0, 5.0] | Default: 0.25 (D-016)
+  risk_per_trade_pct: 0.25
+
+  # Sakelar pengaman untuk metode Fractional Kelly.
+  # Opsi valid : true | false | Default: false (D-016)
+  fractional_kelly_enabled: false
+
+  # Fraksi Kelly yang dipakai jika suatu saat Fractional Kelly diaktifkan.
+  # Rentang    : (0.0, 0.5] | Default: 0.10 (tidak terpakai selama enabled=false)
+  fractional_kelly_fraction: 0.10
+
+# Batas eksposur, rugi harian, dan kualitas eksekusi (pre-trade risk check).
+limits:
+  # Batas maksimum penurunan ekuitas harian (realized + unrealized) sebelum trading dihentikan.
+  # Satuan     : persen ekuitas | Rentang valid: (0.0, 20.0] | Default: 2.0 (D-016)
+  # Dampak     : Bila tersentuh, engine memicu kill-switch harian & menolak semua entry baru.
+  daily_max_drawdown_pct: 2.0
+
+  # Jumlah maksimum posisi terbuka bersamaan di seluruh simbol aktif.
+  # Satuan     : jumlah posisi (>= 1) | Default: 2 (BTCUSDT + ETHUSDT)
+  max_open_positions: 2
+
+  # Batas total nilai notional gabungan dari seluruh posisi terbuka.
+  # Satuan     : USD (> 0) | Default: 1500.0 (BTC 1000 + ETH 500)
+  # Catatan    : Penting terutama saat memakai Cross margin (D-015).
+  max_total_notional_usd: 1500.0
+
+  # Batas toleransi slippage maksimum sebelum entry dibatalkan / ditandai anomali.
+  # Satuan     : basis points (> 0) | Default: 5.0 (D-016: 5 bps = 0.05%)
+  slippage_cap_bps: 5.0
+
+  # Batas spread bid-ask maksimum yang diizinkan untuk membuka entry baru.
+  # Satuan     : basis points (> 0) | Default: 5.0
+  # Dampak     : Melindungi dari entry saat likuiditas order book tiba-tiba tipis.
+  max_spread_bps: 5.0
+
+  # Batas internal frekuensi pengiriman order per 10 detik (di bawah batas bursa 300/10s).
+  # Satuan     : order / 10 detik | Rentang valid: 1..=300 | Default: 20
+  max_order_rate_per_10s: 20
+
+  # Usia maksimum data market feed (depth/aggTrade/markPrice) sebelum dianggap basi.
+  # Satuan     : milidetik (> 0) | Default: 2000 (2 detik)
+  # Dampak     : Bila data lebih tua dari ambang ini, entry baru wajib diblokir.
+  max_data_staleness_ms: 2000
+
+# Mekanisme pendinginan (circuit breaker) setelah kekalahan beruntun.
+cooldown:
+  # Jumlah kekalahan beruntun (closed trade dengan net PnL < 0) untuk memicu cooldown.
+  # Satuan     : jumlah trade (>= 1) | Default: 3 (D-016)
+  consecutive_loss_limit: 3
+
+  # Durasi jeda larangan entry baru setelah consecutive_loss_limit tercapai.
+  # Satuan     : menit (>= 1) | Default: 30 (D-016)
+  cooldown_minutes: 30
+
+# Aturan pengamanan posisi dan tindakan darurat (kill-switch).
+kill_switch:
+  # Bila true, setiap posisi terbuka wajib segera memiliki Hard Stop-Loss di sisi exchange
+  # (melalui Algo Order Service). Jika pemasangan stop gagal, posisi harus ditutup segera.
+  # Opsi valid : true | false | Default: true (jangan dimatikan untuk produksi)
+  require_exchange_stop: true
+
+  # Tipe order untuk penutupan darurat (POST /kill atau circuit breaker kritis).
+  # Opsi valid : "market" | "ioc" | Default: "market"
+  # Dampak     : Mengutamakan kepastian penutupan posisi dibanding harga/maker fee.
+  emergency_close_order_type: "market"

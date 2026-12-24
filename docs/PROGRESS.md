@@ -1,0 +1,193 @@
+# PROGRESS.md — AI Crypto Fast Scalper
+
+Terakhir diperbarui: `2026-12-25`
+Fase aktif: **P1 — Selesai penuh (menunggu instruksi user untuk P2)**
+Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
+
+> Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
+> Keputusan MVP & deviasi yang disetujui: [DECISIONS.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DECISIONS.md)
+> Celah/kontradiksi DRP: [GAPS.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/GAPS.md)
+> Verifikasi API bursa: [EXCHANGE_NOTES.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/EXCHANGE_NOTES.md)
+
+---
+
+## Ringkasan Status Fase (P0–P9)
+
+| Fase | Nama | Pemetaan DRP 8 | Status | Gate |
+| :--- | :--- | :--- | :--- | :--- |
+| **P0** | Orientasi & audit DRP (tanpa kode) | Pra-Fase 1 | `[x]` Selesai | User menyetujui `GAPS.md` dan keputusan utama (`D-004`, `D-015`–`D-020`, `D-024`) |
+| **P1** | Fondasi monorepo & konfigurasi | Fase 1 | `[x]` Selesai | Tidak ada secret di riwayat git; build & test Rust/Python lulus |
+| **P2** | Recorder data (QuestDB + Parquet) | Fase 1 | `[ ]` Belum mulai | Recorder berjalan terus di VPS (L2 depth + aggTrade + mark/funding + OI) |
+| **P3** | Feature library & backtester | Fase 2 | `[ ]` Belum mulai | Laporan baseline dibaca user (termasuk porsi fee vs gross PnL) |
+| **P4** | Training model & ekspor ONNX | Fase 3 | `[ ]` Belum mulai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window |
+| **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[ ]` Belum mulai | GO di holdout sekali jalan; NO-GO kembali ke P3/P4 (dilarang ke live) |
+| **P6** | Engine inti Rust (mode paper) | Fase 4 | `[ ]` Belum mulai | Paritas Rust vs Python (`<= 1e-6`) & benchmark nyata `< 7 ms` p99 |
+| **P7** | Eksekusi testnet, risk & kill-switch | Fase 4 | `[ ]` Belum mulai | Seluruh chaos test lulus |
+| **P8** | Control Plane, dashboard & Docker | Fase 4 | `[ ]` Belum mulai | `docker compose up` bersih jalan mode paper; semua endpoint teruji |
+| **P9** | Shadow run 2–4 minggu | Fase 5 | `[ ]` Belum mulai | Minimal 2 minggu tanpa insiden kritis; keputusan live hanya oleh user |
+
+---
+
+## Checklist Detail per Fase
+
+### P0 — Orientasi & Audit DRP (tanpa kode)
+- [x] Membaca penuh `AGENTS.md` dan `docs/DRP.md`.
+- [x] Membuat `docs/PROGRESS.md` (checklist P1–P9 + kriteria selesai).
+- [x] Membuat `docs/DECISIONS.md` (keputusan MVP dari `AGENTS.md`).
+- [x] Membuat `docs/GAPS.md` (kontradiksi, asumsi, dan hal belum dispesifikasi + usulan solusi).
+- [x] Membuat `docs/EXCHANGE_NOTES.md` (verifikasi dokumentasi resmi Binance USDⓈ-M Futures).
+- [x] Memeriksa tool yang terpasang di mesin lokal (Rust, Python, Docker, Git).
+- [x] User menjawab pertanyaan utama P0 dan keputusan dicatat di `docs/DECISIONS.md` (`D-004`, `D-015`–`D-020`) serta `docs/GAPS.md`.
+- [x] Persetujuan usulan teknis tersisa di `docs/GAPS.md` (`D-024`). Item spesifik P2/P7 (SL, `Ed25519`/`HMAC`, OI polling) ditunda sesuai arahan user sampai sebelum fase terkait dimulai.
+
+**Kriteria selesai P0:** Keempat dokumen tersedia, tidak ada kode ditulis, user menyetujui `GAPS.md` dan menjawab pertanyaan penghambat.
+
+---
+
+### P1 — Fondasi Monorepo & Konfigurasi
+- [x] Inisialisasi struktur monorepo sesuai DRP 2.2 (`config/`, `engine/`, `research/`, `models/{active,archive}/`, `ui/`, `data/`, `docker/`).
+- [x] Inisialisasi Git (`git init`), buat `.gitignore` (blokir `config/.env`, `data/`, artefak model besar, dll.), `config/.env.example`, dan `README.md`.
+- [x] Buat `config/assets.yaml` (`BTCUSDT` dan `ETHUSDT` aktif untuk uji multi-asset, `SOLUSDT` nonaktif), `config/strategies.yaml` (default basis bar `1m`, dapat dikonfigurasi), `config/risk.yaml`, `config/logging.yaml`.
+- [x] Buat skema validasi config yang identik di Rust (`engine/src/config.rs`) dan Python (`research/src/scalper_research/config.py`) — config tidak valid = gagal start dengan pesan jelas, unknown field ditolak.
+- [x] **Wajib:** Berikan komentar eksplisit pada setiap parameter di seluruh file konfigurasi (arti, satuan, default, opsi valid, dampak).
+- [x] Cantumkan konfigurasi mode posisi (`position_mode`: `one_way` / `hedge`, default `one_way` / `positionSide=BOTH`) dan mode margin (`margin_mode`: `cross` / `isolated`, default `cross`) yang dapat diubah via config.
+- [x] Nilai awal `risk.yaml` (disetujui user D-016): risiko per trade `0.25%` ekuitas, daily max drawdown `2%`, cooldown `30 menit` setelah `3` loss beruntun, slippage cap `5 bps`, *Fractional Kelly* nonaktif.
+- [x] Siapkan CI/tooling lint & test (`.github/workflows/ci.yml`: `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test`, `ruff`, `pytest`).
+- [x] **Verifikasi penuh (via Docker `rust:1-slim` & `python:3.12-slim`, identik dengan CI):**
+  - `cargo fmt --all -- --check`: LULUS.
+  - `cargo clippy --all-targets -- -D warnings`: LULUS (0 warning, `unwrap_used`/`expect_used`/`panic` deny).
+  - `cargo test --all-targets`: `7 passed; 0 failed`.
+  - `cargo run -- --config-dir ../config`: `config OK | mode=paper | position_mode=OneWay | margin_mode=Cross | bar_timeframe=M1 | active_assets=["BTCUSDT", "ETHUSDT"]`.
+  - `ruff check .`: `All checks passed!`.
+  - `ruff format --check .`: `4 files already formatted`.
+  - `pytest -v`: `7 passed in 1.13s`.
+
+**Kriteria selesai P1:**
+- Build dan test lulus di Rust & Python.
+- Unit test membuktikan config yang tidak valid ditolak saat start.
+- `config/.env` tidak terlacak git dan tidak ada secret di riwayat git.
+
+---
+
+### P2 — Recorder Data (Jalankan Sedini Mungkin)
+- [ ] Bangun `research/data_pipeline` untuk merekam **L2 diff depth**, **`aggTrade`**, **mark price / funding rate**, dan **open interest (polling REST)** untuk **`BTCUSDT` dan `ETHUSDT`** (mengikuti D-004).
+- [ ] Simpan data ke **QuestDB** (kontainer terpisah dari engine live) + arsip **Parquet**.
+- [ ] Jaga integritas order book lokal: snapshot REST `GET /fapi/v1/depth` + diff depth WS dengan validasi `U`/`u`/`pu == prev_u`; resync otomatis saat ada gap.
+- [ ] Simpan `exchange timestamp` dan `local receive timestamp` pada setiap event.
+- [ ] Implementasikan auto-reconnect (termasuk rotasi sebelum batas 24 jam WS), laporan gap harian, dan pemantauan ruang disk.
+- [ ] Pisahkan `docker-compose` recorder/riset dari kontainer engine live.
+- [ ] Unduh data historis publik (`klines`, `aggTrades`, `fundingRate`) dari `data.binance.vision` untuk baseline.
+
+**Kriteria selesai P2:**
+- Rekaman berjalan stabil selama 24 jam terus-menerus.
+- Laporan gap harian tersedia.
+- Order book hasil rekonstruksi cocok dengan snapshot REST yang diambil ulang.
+
+---
+
+### P3 — Feature Library & Backtester
+- [ ] Implementasikan seluruh feature set DRP 4.1 (Trend & Reversal) secara **inkremental** dengan rumus terkunci di spesifikasi.
+- [ ] Bangun event-driven backtester di `research/backtest` (Python + Polars + Numba) dengan:
+  - Maker/taker fee (VIP 0 default: 0.02% / 0.05%, bisa dikonfigurasi).
+  - Funding rate (baca interval per simbol dari `fundingInfo`, bukan hardcode 8 jam bila berubah).
+  - Simulasi antrean *limit order* (*queue position*) konservatif.
+  - Dynamic slippage & latensi order yang dapat diatur.
+- [ ] Implementasikan walk-forward rolling pada *n* window (bull trending, liquidation crash, sideways/choppy, high-volatility news) dengan **purge/embargo** antara In-Sample dan Out-of-Sample.
+- [ ] Sisihkan **holdout final** yang tidak boleh disentuh sampai P5.
+- [ ] Hitung seluruh metrik DRP 4.2 + jumlah trade + PnL bersih + porsi fee terhadap gross PnL.
+- [ ] Bangun strategi baseline rule-based (tanpa AI) sebagai pembanding.
+
+**Kriteria selesai P3:**
+- Test anti look-ahead lulus (mengubah data masa depan tidak mengubah fitur/sinyal masa lalu).
+- Perhitungan fee dan funding cocok dengan contoh hitungan manual.
+- Hasil backtest dapat direproduksi deterministik (seed & versi data tercatat).
+- User telah membaca laporan baseline termasuk porsi fee terhadap gross PnL.
+
+---
+
+### P4 — Training Model & Ekspor ONNX
+- [ ] Bangun pipeline `research/training` & `research/export` untuk **LightGBM**:
+  - Model *Follow the Trend*
+  - Model *Reversal*
+  - Model *Regime Detector*
+  - *(TCN hanya dipertimbangkan bila LightGBM sudah lolos dan ada alasan terukur.)*
+- [ ] Gunakan skema labeling **triple-barrier** yang memperhitungkan fee dan slippage.
+- [ ] Kalibrasi probabilitas model; pilih threshold `P` dari data **validasi** (bukan OOS). Angka `0.70` hanya titik awal.
+- [ ] Ekspor ke `models/active/{trend,reversal,regime}.onnx` beserta file metadata (urutan fitur, scaler, versi skema, hash model, rentang data latih).
+
+**Kriteria selesai P4:**
+- Output ONNX sama dengan prediksi model asli (toleransi `<= 1e-5`).
+- Laporan evaluasi OOS per window tersedia lengkap dan apa adanya.
+
+---
+
+### P5 — Gerbang GO / NO-GO
+- [ ] Jalankan evaluasi final pada **holdout** tepat **satu kali** (dilarang tuning setelah melihat hasil).
+- [ ] Tulis `docs/GO_NOGO.md` dengan angka asli per window.
+- [ ] Evaluasi terhadap kriteria GO (usulan — wajib dikonfirmasi user sebelum P5):
+  - Expectancy bersih > 0
+  - Profit factor >= 1.2
+  - Max drawdown <= 10%
+  - Minimal 300 trade OOS
+  - Hasil tetap positif pada skenario slippage 2x dan latensi 2x
+
+**Kriteria selesai P5:**
+- `docs/GO_NOGO.md` terbit dengan keputusan tegas **GO** atau **NO-GO** tanpa melonggarkan kriteria.
+- Bila NO-GO: kembali ke P3/P4 dengan holdout baru; P6–P7 hanya boleh untuk uji teknis, dilarang ke modal riil.
+
+---
+
+### P6 — Engine Inti Rust (Mode Paper)
+- [ ] Implementasikan modul `engine/`: `connectors/` (trait adapter bursa + Binance USDⓈ-M + placeholder `mt5_bridge.rs`), `ring_buffer/`, `features/`, `inference/` (`ort`), `oms/` (papertrade simulator), `risk/`.
+- [ ] Terapkan standar hot path: tanpa blocking I/O, tanpa `unwrap()`/`panic!`, logging asinkron, alokasi heap diminimalkan.
+- [ ] Pembulatan harga & kuantitas sesuai `PRICE_FILTER` (`tickSize`), `LOT_SIZE` (`stepSize`), dan `MIN_NOTIONAL` dari `exchangeInfo`.
+- [ ] Golden test paritas fitur Rust vs Python (toleransi `<= 1e-6`).
+- [ ] Papertrade memakai data WebSocket live dengan simulasi queue position dan slippage.
+- [ ] Blokir entry baru bila order book tidak sinkron, data basi, OI/mark price kedaluwarsa, atau koneksi putus.
+- [ ] Benchmark per tahap dengan `criterion` dan histogram latensi runtime (`p50`/`p95`/`p99`).
+
+**Kriteria selesai P6:**
+- Replay data rekaman menghasilkan fitur & sinyal yang sama dengan Python (`<= 1e-6`).
+- Target latensi internal dilaporkan dari pengukuran nyata: parsing `< 1 ms`, fitur `< 2 ms`, inferensi `< 3 ms`, risk + serialisasi `< 1 ms`, total `< 7 ms` pada `p99`.
+- `cargo fmt`, `cargo clippy -- -D warnings`, dan `cargo test` lulus.
+
+---
+
+### P7 — Eksekusi Testnet, Risk & Kill-Switch
+- [ ] Tambahkan eksekusi ke **Binance Demo/Testnet** (bukan akun riil).
+- [ ] WebSocket Order API (`ws-fapi`) untuk entry, cancel, close; **Algo Order** (`algoOrder.place` / `POST /fapi/v1/algoOrder` atau WS sesuai hasil verifikasi testnet) untuk `STOP_MARKET` / `TAKE_PROFIT_MARKET` / trailing di sisi exchange.
+- [ ] Tipe order: Post-Only (`GTX`) untuk Reversal dengan auto-chase terbatas; `IOC`/`MARKET` untuk Trend dan emergency close.
+- [ ] State machine order lengkap, `clientOrderId` & `clientAlgoId` idempoten, penanganan partial fill, reject (`-5022`, dll.), timeout, dan status tidak pasti.
+- [ ] Sinkronisasi `User Data Stream` melalui `/private` (`ORDER_TRADE_UPDATE`, `ALGO_UPDATE`, `ACCOUNT_UPDATE`).
+- [ ] Rekonsiliasi posisi saat start dan setiap reconnect; posisi terbuka tanpa stop harus segera diberi stop atau ditutup.
+- [ ] Kill-switch, daily max drawdown, consecutive loss cooldown, dan ATR position sizing (*fractional Kelly* nonaktif dulu).
+- [ ] Chaos test suite: putus koneksi WS, stop gagal dipasang, crash saat ada posisi terbuka, partial fill, dan `POST /kill` menutup semua posisi testnet.
+
+**Kriteria selesai P7:**
+- Seluruh chaos test lulus dan terdokumentasi dengan output perintah nyata.
+
+---
+
+### P8 — Control Plane, Dashboard & Docker
+- [ ] Implementasikan Control Plane API (`/start`, `/stop`, `/kill`, `/reload`, `/status`, `/metrics`, `/debug`) dengan **Bearer Token**, bind khusus ke `127.0.0.1`.
+- [ ] Integrasikan kontrol Telegram dengan whitelist `chat_id`.
+- [ ] Implementasikan hot reload atomik; config atau model `.onnx` yang tidak valid ditolak dan versi lama tetap aktif tanpa memutus WS.
+- [ ] Bangun dashboard lokal ringan (`ui/`): status, PnL, latensi `p50`/`p95`/`p99`, fill ratio, dan trade replay (candle, entry/exit, indikator, confidence score).
+- [ ] Kemas engine dalam **multi-stage Dockerfile** + `supervisord`, healthcheck, volume persisten `data/` (SQLite WAL), dan panduan deploy AWS Tokyo (`ap-northeast-1`).
+
+**Kriteria selesai P8:**
+- `docker compose up` dari clone bersih berjalan dalam mode `paper`.
+- Setiap endpoint memiliki automated test, termasuk penolakan akses tanpa Bearer Token.
+
+---
+
+### P9 — Shadow Run (2–4 Minggu)
+- [ ] Bangun tooling laporan harian: PnL paper bersih, fill ratio, missed fill, adverse selection, latensi `p50`/`p95`/`p99`, RTT ke bursa, uptime, insiden, dan feature drift.
+- [ ] Buat laporan akhir perbandingan hasil shadow/paper terhadap ekspektasi backtest.
+- [ ] Susun checklist pra-live: izin withdrawal mati, IP whitelist VPS produksi, batas modal kecil, prosedur darurat.
+- [ ] **Tetap di mode `paper`/testnet.** Tidak mengaktifkan mode live.
+
+**Kriteria selesai P9:**
+- Minimal 2 minggu berjalan tanpa insiden kritis.
+- Hasil paper konsisten dengan ekspektasi backtest.
+- Keputusan masuk ke live sepenuhnya berada di tangan user.

@@ -1,0 +1,37 @@
+# ==============================================================================
+# config/logging.yaml — Konfigurasi Logging Asinkron & Rotasi File
+# Sumber keputusan: D-020 (komentar eksplisit), AGENTS.md (log asinkron di hot path;
+#                   dilarang mencetak API key/secret/token ke log).
+# ==============================================================================
+
+# Level verbosity log default saat engine start (bisa diubah dinamis via POST /debug).
+# Opsi valid : "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR"
+# Default    : "INFO" (hindari DEBUG permanen di hot path agar tidak membebani I/O)
+level: "INFO"
+
+# Format serialisasi baris log.
+# Opsi valid : "json" | "text"
+# Default    : "json" (terstruktur untuk parsing otomatis & audit post-mortem)
+format: "json"
+
+# Direktori penyimpanan file log (relatif terhadap root repo; diabaikan .gitignore).
+# Default    : "data/logs"
+output_dir: "data/logs"
+
+# Strategi rotasi file log.
+# Opsi valid : "hourly" | "daily" | "never"
+# Default    : "daily"
+rotation: "daily"
+
+# Ukuran maksimum satu file log sebelum diputar/diarsipkan.
+# Satuan     : Megabyte (>= 1) | Default: 100
+max_file_size_mb: 100
+
+# Lama penyimpanan arsip file log sebelum dibersihkan otomatis.
+# Satuan     : hari (>= 1) | Default: 14
+retention_days: 14
+
+# Kapasitas antrean channel logging asinkron (non-blocking pada hot path).
+# Satuan     : jumlah event log (>= 64) | Default: 4096
+# Dampak     : Mencegah blocking I/O disk memperlambat pemrosesan tick/order.
+async_buffer_size: 4096

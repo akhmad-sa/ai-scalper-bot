@@ -1,0 +1,57 @@
+# Secrets & environment variables (NEVER commit real credentials)
+config/.env
+config/*.local.env
+.env
+.env.*
+!config/.env.example
+
+# Persistent runtime data, SQLite WAL, logs, recorded market data
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+*.parquet
+
+# Large model artifacts (keep directory placeholders only)
+models/active/*
+!models/active/.gitkeep
+models/archive/*
+!models/archive/.gitkeep
+*.onnx
+*.pt
+*.pth
+*.pkl
+*.joblib
+
+# Rust build artifacts
+engine/target/
+target/
+**/*.rs.bk
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Docker local overrides
+docker-compose.override.yml
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

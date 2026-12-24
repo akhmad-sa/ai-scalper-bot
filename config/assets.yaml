@@ -1,0 +1,73 @@
+# ==============================================================================
+# config/assets.yaml — Konfigurasi Multi-Asset & Mode Akun Futures
+# Sumber keputusan: D-004 (BTCUSDT & ETHUSDT aktif), D-015 (position/margin mode),
+#                   D-020 (setiap parameter wajib berkomentar eksplisit).
+# ==============================================================================
+
+# Pengaturan global akun Binance USDⓈ-M Futures.
+# Dampak: Diverifikasi terhadap akun saat startup. Engine tidak mengubah mode
+# secara diam-diam apabila masih terdapat posisi terbuka di bursa.
+account:
+  # Mode posisi akun futures.
+  # Opsi valid : "one_way" | "hedge"
+  # Default    : "one_way"
+  # Arti       : "one_way" mengirim positionSide="BOTH" (bisa long atau short
+  #              bergantian per simbol, bukan bersamaan).
+  #              "hedge" mengizinkan posisi LONG dan SHORT bersamaan per simbol.
+  position_mode: "one_way"
+
+  # Mode margin akun futures untuk aset aktif.
+  # Opsi valid : "cross" | "isolated"
+  # Default    : "cross"
+  # Dampak     : "cross" membagi saldo margin bersama antar seluruh posisi aktif
+  #              (perhatikan korelasi risiko likuidasi silang saat BTC & ETH aktif).
+  #              "isolated" memisahkan margin khusus per simbol.
+  margin_mode: "cross"
+
+# Daftar pair perpetual futures yang dikelola engine.
+# Catatan validasi: simbol wajib huruf kapital alfanumerik berakhiran "USDT"
+# dan tidak boleh duplikat.
+assets:
+  # Pair utama (likuiditas tertinggi).
+  - symbol: "BTCUSDT"
+    # Status aktif aset.
+    # Opsi valid : true | false | Default: true
+    # Dampak     : false menonaktifkan langganan stream & entry baru untuk pair ini.
+    enabled: true
+    # Pengali leverage maksimum untuk pair ini.
+    # Satuan     : kali (x) | Rentang valid: 1..=125 | Default: 10
+    # Dampak     : Memengaruhi kebutuhan initial margin; tidak mengubah risk_per_trade_pct.
+    leverage: 10
+    # Batas eksposur nilai notional maksimum untuk satu simbol.
+    # Satuan     : USD (> 0) | Default: 1000.0
+    # Dampak     : Order yang membuat total notional pair ini melebihi batas akan ditolak risk check.
+    max_notional_usd: 1000.0
+    # Pemilih strategi untuk pair ini.
+    # Opsi valid : "auto" | "trend" | "reversal" | Default: "auto"
+    # Dampak     : "auto" mengikuti output Regime Detector.
+    #              "trend"/"reversal" memaksa strategi tertentu, namun kondisi
+    #              Extreme Volatility tetap memblokir entry baru (D-024).
+    strategy_override: "auto"
+
+  # Pair kedua — diaktifkan sesuai D-004 untuk menguji operasi multi-asset bersama BTCUSDT.
+  # Untuk mematikan ETHUSDT sementara tanpa mengubah kode, ubah `enabled` menjadi `false`.
+  - symbol: "ETHUSDT"
+    # Status aktif aset (ubah ke false untuk menjalankan BTCUSDT saja).
+    enabled: true
+    # Leverage maksimum untuk ETHUSDT (rentang valid: 1..=125 | Default: 10).
+    leverage: 10
+    # Batas eksposur notional maksimum untuk ETHUSDT dalam USD (> 0 | Default: 500.0).
+    max_notional_usd: 500.0
+    # Override strategi untuk ETHUSDT ("auto" | "trend" | "reversal" | Default: "trend").
+    strategy_override: "trend"
+
+  # Pair ketiga — nonaktif secara default sesuai D-004.
+  - symbol: "SOLUSDT"
+    # Status aktif aset (Default: false — jangan aktifkan sebelum BTC/ETH tervalidasi).
+    enabled: false
+    # Leverage maksimum untuk SOLUSDT (rentang valid: 1..=125 | Default: 5).
+    leverage: 5
+    # Batas eksposur notional maksimum untuk SOLUSDT dalam USD (> 0 | Default: 300.0).
+    max_notional_usd: 300.0
+    # Override strategi untuk SOLUSDT ("auto" | "trend" | "reversal" | Default: "reversal").
+    strategy_override: "reversal"

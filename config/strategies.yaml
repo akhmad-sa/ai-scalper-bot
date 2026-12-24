@@ -1,0 +1,138 @@
+# ==============================================================================
+# config/strategies.yaml — Konfigurasi Data Fitur, Fee, Regime, dan Strategi
+# Sumber keputusan: D-018 (fee konservatif VIP 0), D-019 (basis bar 1m configurable),
+#                   D-020 (komentar eksplisit), D-024 (Extreme Volatility block).
+# ==============================================================================
+
+# Parameter agregasi data pasar & feed mikrostruktur.
+data:
+  # Basis timeframe bar untuk perhitungan fitur & evaluasi sinyal.
+  # Opsi valid : "1s" | "5s" | "15s" | "1m" | "5m"
+  # Default    : "1m" (D-019)
+  # Dampak     : Harus identik antara backtest/training (Python) dan live engine (Rust).
+  bar_timeframe: "1m"
+
+  # Jumlah level order book L2 (masing-masing bid & ask) yang dipelihara untuk OBI/absorption.
+  # Satuan     : level per sisi | Rentang valid: 5..=100 | Default: 20
+  # Dampak     : Lebih dalam = lebih banyak informasi dinding likuiditas, tetapi beban memori naik.
+  orderbook_depth_levels: 20
+
+  # Interval pembaruan stream diff depth Binance (@depth@{speed}ms).
+  # Opsi valid : 100 | 250 | 500 (satuan: milidetik; 0ms tidak didukung stream publik)
+  # Default    : 100
+  # Dampak     : 100ms memberi resolusi mikrostruktur paling tinggi dari stream publik.
+  depth_update_speed_ms: 100
+
+  # Interval polling REST GET /fapi/v1/openInterest (karena tidak ada WS stream OI native).
+  # Satuan     : detik | Rentang valid: 5..=300 | Default: 15
+  # Dampak     : Terlalu cepat membebani kuota IP weight; selalu dijalankan di luar hot path.
+  oi_poll_interval_sec: 15
+
+# Asumsi biaya transaksi (digunakan oleh backtester, papertrade, dan estimasi net expectancy).
+fees:
+  # Biaya Maker dalam basis points (1 bps = 0.01%).
+  # Satuan     : bps (>= 0) | Default: 2.0 (VIP 0 USDⓈ-M Binance = 0.02%)
+  maker_bps: 2.0
+
+  # Biaya Taker dalam basis points (1 bps = 0.01%).
+  # Satuan     : bps (>= 0) | Default: 5.0 (VIP 0 USDⓈ-M Binance = 0.05%)
+  # Catatan    : Round-trip Taker-Taker = 10 bps sebelum slippage.
+  taker_bps: 5.0
+
+  # Apakah diskon 10% pembayaran fee menggunakan BNB dihitung.
+  # Opsi valid : true | false | Default: false (D-018: konservatif tanpa diskon)
+  bnb_discount_enabled: false
+
+# Pengaturan perilaku AI Regime Detector (DRP 6.2 & D-024).
+regime:
+  # Bila true, regime "Extreme Volatility" SELALU memblokir entry baru tanpa memandang
+  # nilai `strategy_override` per aset.
+  # Opsi valid : true | false | Default: true (direkomendasikan tetap true untuk keselamatan)
+  extreme_volatility_blocks_entry: true
+
+  # Bila true, engine tetap flat (tidak membuka entry baru) jika skor regime ambigu/tidak valid.
+  # Opsi valid : true | false | Default: true
+  flat_on_unknown_regime: true
+
+# Strategi A: Follow the Trend (Momentum Scalping — DRP 4.1.A).
+trend:
+  # Aktifkan atau nonaktifkan strategi Trend secara global.
+  # Opsi valid : true | false | Default: true
+  enabled: true
+
+  # Ambang probabilitas minimum model AI (P_buy atau P_sell) untuk membuka entry.
+  # Rentang    : (0.0, 1.0) | Default: 0.70 (hanya titik awal; finalisasi dari validasi di P4)
+  prob_threshold: 0.70
+
+  # Jenis eksekusi order entry untuk strategi momentum.
+  # Opsi valid : "ioc" | "market" | "aggressive_limit" | Default: "ioc"
+  # Dampak     : "ioc"/"market" mengutamakan kecepatan fill tetapi membayar taker fee.
+  entry_order_type: "ioc"
+
+  # Tiga periode EMA (fast, mid, slow) untuk EMA Ribbon.
+  # Aturan     : tepat 3 bilangan bulat positif dan menaik ketat (fast < mid < slow).
+  # Satuan     : jumlah bar | Default: [9, 21, 50]
+  ema_periods: [9, 21, 50]
+
+  # Periode perhitungan ADX untuk kekuatan tren.
+  # Satuan     : jumlah bar (>= 2) | Default: 14
+  adx_period: 14
+
+  # Periode perhitungan Rate of Change (ROC).
+  # Satuan     : jumlah bar (>= 1) | Default: 10
+  roc_period: 10
+
+  # Periode perhitungan ATR untuk volatilitas, stop, dan trailing stop.
+  # Satuan     : jumlah bar (>= 2) | Default: 14
+  atr_period: 14
+
+  # Pengali ATR untuk jarak Dynamic Trailing Stop.
+  # Satuan     : kelipatan ATR (> 0) | Default: 1.5
+  trailing_atr_mult: 1.5
+
+  # Durasi tahan maksimum posisi sebelum dipaksa evaluasi/close berbasis waktu.
+  # Satuan     : jumlah bar (>= 1) | Default: 15 (15 menit bila bar_timeframe="1m")
+  max_hold_bars: 15
+
+# Strategi B: Reversal (Mean Reversion / Liquidity Sweep — DRP 4.1.B).
+reversal:
+  # Aktifkan atau nonaktifkan strategi Reversal secara global.
+  # Opsi valid : true | false | Default: true
+  enabled: true
+
+  # Ambang probabilitas minimum model AI untuk membuka entry Reversal.
+  # Rentang    : (0.0, 1.0) | Default: 0.70 (hanya titik awal; finalisasi dari validasi di P4)
+  prob_threshold: 0.70
+
+  # Jenis eksekusi order entry Reversal (mengutamakan maker fee).
+  # Opsi valid : "post_only" | "ioc" | Default: "post_only" (timeInForce="GTX" di Binance)
+  entry_order_type: "post_only"
+
+  # Periode rolling Bollinger Bands.
+  # Satuan     : jumlah bar (>= 2) | Default: 20
+  bb_period: 20
+
+  # Pengali standar deviasi Bollinger Bands (DRP 4.1.B: 2.5σ - 3.0σ).
+  # Satuan     : sigma (> 0) | Default: 2.5
+  bb_stddev: 2.5
+
+  # Periode perhitungan RSI untuk deteksi divergensi & kejenuhan momentum.
+  # Satuan     : jumlah bar (>= 2) | Default: 14
+  rsi_period: 14
+
+  # Pengali ATR untuk jarak Hard Stop-Loss ketat di sisi exchange.
+  # Satuan     : kelipatan ATR (> 0) | Default: 1.2
+  stop_atr_mult: 1.2
+
+  # Batas maksimum upaya auto-chase (cancel & replace) untuk order Post-Only yang belum terisi.
+  # Satuan     : percobaan (0..=10) | Default: 2
+  # Dampak     : Mencegah spam order yang menghabiskan rate limit Binance (300/10s).
+  post_only_max_chase: 2
+
+  # Jeda tunggu sebelum mencoba auto-chase order Post-Only berikutnya.
+  # Satuan     : milidetik (>= 50) | Default: 500
+  post_only_chase_interval_ms: 500
+
+  # Durasi tahan maksimum posisi Reversal.
+  # Satuan     : jumlah bar (>= 1) | Default: 15 (15 menit bila bar_timeframe="1m")
+  max_hold_bars: 15
