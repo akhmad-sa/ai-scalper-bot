@@ -1,0 +1,9 @@
+# Dev/CI image for Rust hot-path engine compilation, lint, test, and benchmarks.
+FROM rust:1-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates g++ \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup component add rustfmt clippy
+
+WORKDIR /work/engine

@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
 Terakhir diperbarui: `2026-12-25`
-Fase aktif: **P5 — Selesai (`NO-GO` jujur tercatat di `docs/GO_NOGO.md`; lanjut P6–P8 hanya untuk uji teknis `paper`/testnet, bukan modal riil)**
+Fase aktif: **P6 — Selesai penuh (engine Rust mode `paper`, paritas `2.18e-11`, replay `p99 = 0.976 ms`; siap lanjut P7 testnet/risk uji teknis)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -21,7 +21,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 | **P3** | Feature library & backtester | Fase 2 | `[x]` Selesai | Laporan baseline dibaca user (termasuk porsi fee vs gross PnL) |
 | **P4** | Training model & ekspor ONNX | Fase 3 | `[x]` Selesai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window tersedia |
 | **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[x]` Selesai (**`NO-GO`**) | `docs/GO_NOGO.md` terbit; holdout `2026-11-13..30` terpakai (no-tuning); dilarang ke modal riil |
-| **P6** | Engine inti Rust (mode paper) | Fase 4 | `[ ]` Belum mulai | Paritas Rust vs Python (`<= 1e-6`) & benchmark nyata `< 7 ms` p99 |
+| **P6** | Engine inti Rust (mode paper) | Fase 4 | `[x]` Selesai | Paritas Rust vs Python (`2.183e-11`) & benchmark nyata (`p99 = 0.976 ms < 7 ms`) |
 | **P7** | Eksekusi testnet, risk & kill-switch | Fase 4 | `[ ]` Belum mulai | Seluruh chaos test lulus |
 | **P8** | Control Plane, dashboard & Docker | Fase 4 | `[ ]` Belum mulai | `docker compose up` bersih jalan mode paper; semua endpoint teruji |
 | **P9** | Shadow run 2–4 minggu | Fase 5 | `[ ]` Belum mulai | Minimal 2 minggu tanpa insiden kritis; keputusan live hanya oleh user |
@@ -141,18 +141,19 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 ---
 
 ### P6 — Engine Inti Rust (Mode Paper)
-- [ ] Implementasikan modul `engine/`: `connectors/` (trait adapter bursa + Binance USDⓈ-M + placeholder `mt5_bridge.rs`), `ring_buffer/`, `features/`, `inference/` (`ort`), `oms/` (papertrade simulator), `risk/`.
-- [ ] Terapkan standar hot path: tanpa blocking I/O, tanpa `unwrap()`/`panic!`, logging asinkron, alokasi heap diminimalkan.
-- [ ] Pembulatan harga & kuantitas sesuai `PRICE_FILTER` (`tickSize`), `LOT_SIZE` (`stepSize`), dan `MIN_NOTIONAL` dari `exchangeInfo`.
-- [ ] Golden test paritas fitur Rust vs Python (toleransi `<= 1e-6`).
-- [ ] Papertrade memakai data WebSocket live dengan simulasi queue position dan slippage.
-- [ ] Blokir entry baru bila order book tidak sinkron, data basi, OI/mark price kedaluwarsa, atau koneksi putus.
-- [ ] Benchmark per tahap dengan `criterion` dan histogram latensi runtime (`p50`/`p95`/`p99`).
-
-**Kriteria selesai P6:**
-- Replay data rekaman menghasilkan fitur & sinyal yang sama dengan Python (`<= 1e-6`).
-- Target latensi internal dilaporkan dari pengukuran nyata: parsing `< 1 ms`, fitur `< 2 ms`, inferensi `< 3 ms`, risk + serialisasi `< 1 ms`, total `< 7 ms` pada `p99`.
-- `cargo fmt`, `cargo clippy -- -D warnings`, dan `cargo test` lulus.
+- [x] Implementasikan modul `engine/src/`: `connectors/` (`ExchangeAdapter` trait + Binance USDⓈ-M routed `/public` & `/market` + placeholder `mt5_bridge.rs`), `ring_buffer/`, `features/` (port 1:1 `FEATURE_SPEC.md v1.0`), `inference/` (`ort` + validasi SHA-256 `*.meta.json` + temperature scaling), `oms/` (papertrade simulator dengan queue position & dynamic slippage), `risk/`, `logging.rs` (async bounded channel), `metrics.rs` (histogram bebas alokasi `p50`/`p95`/`p99`).
+- [x] Standar hot path: tanpa blocking I/O, `[lints.clippy]` menolak `unwrap_used`/`expect_used`/`panic`, log asinkron non-blocking (`dropped_logs = 0`).
+- [x] Pembulatan harga & kuantitas presisi sesuai `PRICE_FILTER` (`tickSize`), `LOT_SIZE` (`stepSize`), dan `MIN_NOTIONAL` (`oms/exchange_filters.rs`).
+- [x] Blokir entry baru bila order book tidak sinkron, data basi, WS putus, `extreme_volatility` (`D-024`), daily DD tersentuh, cooldown aktif, spread lebar, atau batas notional terlewati.
+- [x] **Verifikasi P6 (`scalper-rust:latest`):**
+  - `cargo fmt --all -- --check`: LULUS.
+  - `cargo clippy --all-targets -- -D warnings`: LULUS (0 warning).
+  - `cargo test --all-targets`: **`15 passed; 0 failed`** (`12 unit + 2 exchange_filters + 1 golden_parity`).
+  - Golden test parity (`golden_features_v1.json`, `200` bar, `15` sinyal): **`max_abs_diff = 2.183e-11`**, **15/15 sinyal identik dengan Python**.
+  - Replay latency (`--release`, 200 bar + 3 model ONNX): `parse p99 = 34.0 µs`, `features p99 = 4.0 µs`, `ort_x3 p99 = 962.0 µs`, `risk+ser p99 = < 1 µs` (`max = 19.8 µs`), **`TOTAL p99 = 976.0 µs` (`0.976 ms`, target `< 7 ms`)**.
+  - Criterion (`--bench hot_path_bench`): `parse = 4.46 µs`, `features = 0.69 µs`, `ort_x3 = 92.81 µs`, `risk+ser = 2.80 µs`.
+  - Live-paper WS smoke (`8s`, Binance `/market` routed): `parsed = 290`, `p50 = 20.0 µs`, `p95 = 52.0 µs`, `p99 = 74.0 µs`.
+- [ ] *Catatan minor P7/P8:* tambahkan penutupan eksplisit `ws.close(None)` agar proses `--live-paper` keluar seketika tanpa menunggu drop task background.
 
 ---
 
