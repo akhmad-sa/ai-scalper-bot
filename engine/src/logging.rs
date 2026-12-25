@@ -29,9 +29,18 @@ pub struct LoggerGuard {
 
 impl Drop for LoggerGuard {
     fn drop(&mut self) {
+        // Avoid deadlocking if an `AsyncLogger` clone is dropped after this guard
+        // (for example, `let (logger, _guard) = AsyncLogger::init(...)` drops `_guard` first).
+        let can_join = self
+            .tx
+            .as_ref()
+            .map(|t| t.strong_count() == 1)
+            .unwrap_or(false);
         self.tx.take();
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
+        if can_join {
+            if let Some(handle) = self.handle.take() {
+                let _ = handle.join();
+            }
         }
     }
 }
@@ -67,12 +76,13 @@ impl AsyncLogger {
         let handle = thread::Builder::new()
             .name("scalper-async-log".to_string())
             .spawn(move || {
-                let stderr = std::io::stderr();
-                let mut locked = stderr.lock();
                 while let Some(line) = rx.blocking_recv() {
+                    // Lock stderr only per line so main-thread `eprintln!` never deadlocks.
+                    let stderr = std::io::stderr();
+                    let mut locked = stderr.lock();
                     let _ = writeln!(locked, "{line}");
+                    let _ = locked.flush();
                 }
-                let _ = locked.flush();
             })
             .ok();
 
@@ -111,5 +121,28 @@ impl AsyncLogger {
 
     pub fn dropped_count(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drop_order_logger_before_or_after_guard_does_not_deadlock() {
+        // Reproduces the exact tuple order that previously deadlocked on shutdown.
+        let (logger, _guard) = AsyncLogger::init(LogLevel::Info, 64);
+        logger.try_log(LogLevel::Info, "test", "hello");
+        drop(_guard);
+        drop(logger);
+
+        // Normal order (guard outlives logger) flushes cleanly and never blocks stderr.
+        let (_guard, logger) = {
+            let (l, g) = AsyncLogger::init(LogLevel::Info, 64);
+            (g, l)
+        };
+        logger.try_log(LogLevel::Info, "test", "world");
+        eprintln!("stderr_not_blocked_ok");
+        assert_eq!(logger.dropped_count(), 0);
     }
 }

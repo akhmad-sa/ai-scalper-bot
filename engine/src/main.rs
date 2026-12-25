@@ -409,7 +409,11 @@ fn main() -> ExitCode {
         }
     }
 
-    let (logger, _guard) = AsyncLogger::init(cfg.logging.level, cfg.logging.async_buffer_size);
+    // Declare `_guard` before `logger` so LIFO drop closes `logger.tx` before joining the writer.
+    let (_guard, logger) = {
+        let (l, g) = AsyncLogger::init(cfg.logging.level, cfg.logging.async_buffer_size);
+        (g, l)
+    };
 
     if args.serve {
         let rt = match tokio::runtime::Runtime::new() {
