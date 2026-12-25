@@ -53,7 +53,7 @@ assets:
   # Untuk mematikan ETHUSDT sementara tanpa mengubah kode, ubah `enabled` menjadi `false`.
   - symbol: "ETHUSDT"
     # Status aktif aset (ubah ke false untuk menjalankan BTCUSDT saja).
-    enabled: true
+    enabled: false
     # Leverage maksimum untuk ETHUSDT (rentang valid: 1..=125 | Default: 10).
     leverage: 10
     # Batas eksposur notional maksimum untuk ETHUSDT dalam USD (> 0 | Default: 500.0).

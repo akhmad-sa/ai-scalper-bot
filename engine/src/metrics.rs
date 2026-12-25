@@ -3,8 +3,10 @@
 //! Records nanosecond samples into fixed logarithmic/linear buckets covering
 //! `0 .. 100ms+` without heap allocation on the hot path.
 
+use serde::Serialize;
+
 /// Summary percentiles reported in microseconds.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct LatencyPercentiles {
     pub count: u64,
     pub p50_us: f64,

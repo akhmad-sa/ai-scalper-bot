@@ -1,0 +1,51 @@
+# Multi-stage live container Dockerfile (DRP 7.1).
+# STRICT ISOLATION (AGENTS.md #6): research/, data downloader, backtester,
+# and ML training packages are NEVER copied into this image.
+
+# --- Stage 1: Build Rust Hot Path binary ---
+FROM rust:1-slim AS builder
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src/engine
+COPY engine/Cargo.toml engine/Cargo.lock ./
+COPY engine/src ./src
+COPY engine/benches ./benches
+RUN cargo build --release --bin scalper-engine \
+    && mkdir -p /out \
+    && cp target/release/scalper-engine /out/scalper-engine \
+    && (cp target/release/libonnxruntime.so* /out/ 2>/dev/null || true)
+
+# --- Stage 2: Minimal live runtime (engine + lightweight UI + supervisord) ---
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    LD_LIBRARY_PATH=/app/bin \
+    TRADING_MODE=paper
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends supervisor curl ca-certificates libstdc++6 libssl3 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY --from=builder /out/ /app/bin/
+COPY ui/requirements.txt /app/ui/requirements.txt
+RUN pip install --upgrade pip && pip install -r /app/ui/requirements.txt
+
+COPY ui/app.py /app/ui/app.py
+COPY ui/static /app/ui/static
+COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+
+RUN mkdir -p /app/data/logs /app/data/replay /app/config /app/models/active
+
+EXPOSE 8080 8000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/healthz && curl -fsS http://127.0.0.1:8000/healthz || exit 1
+
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]

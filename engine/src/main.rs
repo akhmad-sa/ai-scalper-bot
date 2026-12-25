@@ -34,6 +34,7 @@ struct CliArgs {
     replay_path: Option<PathBuf>,
     live_paper: bool,
     live_duration_sec: u64,
+    serve: bool,
 }
 
 fn parse_args(args: impl Iterator<Item = String>) -> Result<CliArgs, String> {
@@ -43,6 +44,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<CliArgs, String> {
         replay_path: None,
         live_paper: false,
         live_duration_sec: 15,
+        serve: false,
     };
     let mut iter = args;
     while let Some(arg) = iter.next() {
@@ -66,6 +68,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<CliArgs, String> {
                 out.replay_path = Some(PathBuf::from(v));
             }
             "--live-paper" => out.live_paper = true,
+            "--serve" => out.serve = true,
             "--duration-sec" => {
                 let v = iter
                     .next()
@@ -294,6 +297,75 @@ async fn run_live_paper(cfg: &AppConfig, duration_sec: u64) -> Result<(), String
     Ok(())
 }
 
+async fn run_control_server(
+    cfg: AppConfig,
+    args: &CliArgs,
+    mode: String,
+    logger: &AsyncLogger,
+) -> Result<(), String> {
+    let env_path = args.config_dir.join(".env");
+    if env_path.exists() {
+        let _ = dotenvy::from_path(&env_path);
+    }
+
+    let token = env::var("CONTROL_API_TOKEN")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| {
+            "CONTROL_API_TOKEN must be set (fail-closed) when running --serve".to_string()
+        })?;
+    let bind_host = env::var("CONTROL_API_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let bind_port = env::var("CONTROL_API_PORT").unwrap_or_else(|_| "8080".to_string());
+    let addr = format!("{bind_host}:{bind_port}");
+
+    let db_path = env::var("SQLITE_DB_PATH").unwrap_or_else(|_| "data/state.db".to_string());
+    let _journal = scalper_engine::oms::journal::SqliteJournal::open(&db_path)
+        .map_err(|e| format!("failed to initialize SQLite WAL at `{db_path}`: {e}"))?;
+
+    let whitelist_raw = env::var("TELEGRAM_ALLOWED_CHAT_IDS").unwrap_or_default();
+    let whitelist = scalper_engine::control::telegram::parse_chat_id_whitelist(&whitelist_raw);
+
+    let models = match ModelSuite::load_active(&args.models_dir) {
+        Ok(m) => Some(m),
+        Err(err) => {
+            logger.try_log(
+                LogLevel::Warn,
+                "control",
+                &format!("starting without preloaded ONNX models: {err}"),
+            );
+            None
+        }
+    };
+
+    let state = scalper_engine::control::state::ControlState::new(
+        token,
+        whitelist,
+        mode.clone(),
+        cfg,
+        args.config_dir.clone(),
+        args.models_dir.clone(),
+        models,
+    );
+    let app = scalper_engine::control::build_router(state);
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .map_err(|e| format!("failed to bind Control Plane at {addr}: {e}"))?;
+
+    logger.try_log(
+        LogLevel::Info,
+        "control",
+        &format!("listening on http://{addr} (mode={mode})"),
+    );
+    println!("CONTROL PLANE READY | bind=http://{addr} | mode={mode} | sqlite_wal={db_path}");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .map_err(|e| format!("control server error: {e}"))
+}
+
 fn main() -> ExitCode {
     let args = match parse_args(env::args().skip(1)) {
         Ok(a) => a,
@@ -338,6 +410,23 @@ fn main() -> ExitCode {
     }
 
     let (logger, _guard) = AsyncLogger::init(cfg.logging.level, cfg.logging.async_buffer_size);
+
+    if args.serve {
+        let rt = match tokio::runtime::Runtime::new() {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("tokio runtime error: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match rt.block_on(run_control_server(cfg, &args, mode, &logger)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("control server failed: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     if args.replay_path.is_some() {
         return match run_replay(&cfg, &args, &logger) {

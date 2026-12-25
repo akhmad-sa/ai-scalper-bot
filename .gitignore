@@ -4,6 +4,8 @@ config/*.local.env
 .env
 .env.*
 !config/.env.example
+P.GEM.md
+
 
 # Persistent runtime data, SQLite WAL, logs, recorded market data
 data/*

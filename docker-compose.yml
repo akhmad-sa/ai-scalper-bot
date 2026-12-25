@@ -1,0 +1,33 @@
+# Live Execution Container (DRP 7.1) — Default mode: `paper`.
+# Kept completely separate from `docker/docker-compose.research.yml` (AGENTS.md #6).
+#
+# Quick start from a clean clone:
+#   CONTROL_API_TOKEN=change-me-to-random-32chars docker compose up -d --build
+#
+# Or set CONTROL_API_TOKEN inside config/.env (gitignored).
+
+services:
+  scalper-live:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.live
+    container_name: scalper-live
+    restart: unless-stopped
+    environment:
+      TRADING_MODE: "${TRADING_MODE:-paper}"
+      CONTROL_API_BIND: "0.0.0.0"
+      CONTROL_API_PORT: "8080"
+      CONTROL_API_URL: "http://127.0.0.1:8080"
+      CONTROL_API_TOKEN: "${CONTROL_API_TOKEN:-}"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_ALLOWED_CHAT_IDS: "${TELEGRAM_ALLOWED_CHAT_IDS:-}"
+      SQLITE_DB_PATH: "/app/data/state.db"
+      REPLAY_DATA_PATH: "/app/data/replay/sample_trades.json"
+    ports:
+      # Bound strictly to host localhost (remote access via SSH tunnel or VPN only).
+      - "127.0.0.1:${CONTROL_API_HOST_PORT:-8080}:8080"
+      - "127.0.0.1:${DASHBOARD_HOST_PORT:-8000}:8000"
+    volumes:
+      - ./config:/app/config:ro
+      - ./models/active:/app/models/active:ro
+      - ./data:/app/data
