@@ -8,8 +8,12 @@ version = "0.1.0"
 description = "Cold path research, data pipeline, backtesting, and ONNX export for AI Crypto Fast Scalper"
 requires-python = ">=3.11,<3.14"
 dependencies = [
+    "httpx>=0.27,<1.0",
+    "polars>=1.0,<2.0",
+    "pyarrow>=16.0,<25.0",
     "pydantic>=2.7,<3.0",
     "pyyaml>=6.0,<7.0",
+    "websockets>=13.0,<17.0",
 ]
 
 [project.optional-dependencies]

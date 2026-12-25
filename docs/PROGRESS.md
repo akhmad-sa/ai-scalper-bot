@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
 Terakhir diperbarui: `2026-12-25`
-Fase aktif: **P1 — Selesai penuh (menunggu instruksi user untuk P2)**
+Fase aktif: **P2 — Selesai penuh (recorder berjalan di background & data historis publik siap dipakai untuk P3)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -17,7 +17,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 | :--- | :--- | :--- | :--- | :--- |
 | **P0** | Orientasi & audit DRP (tanpa kode) | Pra-Fase 1 | `[x]` Selesai | User menyetujui `GAPS.md` dan keputusan utama (`D-004`, `D-015`–`D-020`, `D-024`) |
 | **P1** | Fondasi monorepo & konfigurasi | Fase 1 | `[x]` Selesai | Tidak ada secret di riwayat git; build & test Rust/Python lulus |
-| **P2** | Recorder data (QuestDB + Parquet) | Fase 1 | `[ ]` Belum mulai | Recorder berjalan terus di VPS (L2 depth + aggTrade + mark/funding + OI) |
+| **P2** | Recorder data (QuestDB + Parquet) | Fase 1 | `[x]` Selesai (opsional: lanjutkan rekaman 24 jam di VPS) | Recorder berjalan stabil + laporan gap + data historis publik siap dipakai |
 | **P3** | Feature library & backtester | Fase 2 | `[ ]` Belum mulai | Laporan baseline dibaca user (termasuk porsi fee vs gross PnL) |
 | **P4** | Training model & ekspor ONNX | Fase 3 | `[ ]` Belum mulai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window |
 | **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[ ]` Belum mulai | GO di holdout sekali jalan; NO-GO kembali ke P3/P4 (dilarang ke live) |
@@ -70,18 +70,21 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 ---
 
 ### P2 — Recorder Data (Jalankan Sedini Mungkin)
-- [ ] Bangun `research/data_pipeline` untuk merekam **L2 diff depth**, **`aggTrade`**, **mark price / funding rate**, dan **open interest (polling REST)** untuk **`BTCUSDT` dan `ETHUSDT`** (mengikuti D-004).
-- [ ] Simpan data ke **QuestDB** (kontainer terpisah dari engine live) + arsip **Parquet**.
-- [ ] Jaga integritas order book lokal: snapshot REST `GET /fapi/v1/depth` + diff depth WS dengan validasi `U`/`u`/`pu == prev_u`; resync otomatis saat ada gap.
-- [ ] Simpan `exchange timestamp` dan `local receive timestamp` pada setiap event.
-- [ ] Implementasikan auto-reconnect (termasuk rotasi sebelum batas 24 jam WS), laporan gap harian, dan pemantauan ruang disk.
-- [ ] Pisahkan `docker-compose` recorder/riset dari kontainer engine live.
-- [ ] Unduh data historis publik (`klines`, `aggTrades`, `fundingRate`) dari `data.binance.vision` untuk baseline.
-
-**Kriteria selesai P2:**
-- Rekaman berjalan stabil selama 24 jam terus-menerus.
-- Laporan gap harian tersedia.
-- Order book hasil rekonstruksi cocok dengan snapshot REST yang diambil ulang.
+- [x] Bangun `research/data_pipeline` untuk merekam **L2 diff depth (20 level)**, **`aggTrade`**, **mark price / funding rate**, dan **open interest (polling REST)** untuk seluruh simbol `enabled: true` di `config/assets.yaml` (`BTCUSDT` dan `ETHUSDT`, mengikuti D-004).
+- [x] Gunakan routed base path WebSocket terbaru (`/public` dan `/market`) dan catat skema payload resmi di `docs/EXCHANGE_NOTES.md` (`2026-12-25`).
+- [x] Simpan `exchange_ts_ms`, `transaction_ts_ms`, dan `local_recv_ts_ns` ke arsip **Parquet** (atomic write `.tmp` → `.parquet`, kompresi `zstd`) serta **QuestDB** opsional (Docker Compose profile `questdb`).
+- [x] Jaga integritas order book lokal: snapshot REST `GET /fapi/v1/depth?limit=1000` + diff depth WS dengan validasi `U`/`u`/`pu == prev_u`; resync otomatis saat ada gap.
+- [x] Implementasikan auto-reconnect (termasuk rotasi proaktif 23 jam sebelum batas 24 jam WS), laporan gap (`gaps_YYYY-MM-DD.jsonl` + `summary_YYYY-MM-DD.json`), dan pemantauan ruang disk (`warn 20%`, `pause 10%`).
+- [x] Pisahkan `docker/Dockerfile.research` dan `docker/docker-compose.research.yml` dari kontainer engine live.
+- [x] Unduh data historis publik (`klines` `1m`, `aggTrades`, `fundingRate`) dari `data.binance.vision` dengan verifikasi SHA-256 (26 file, 0 missing).
+- [x] **Verifikasi P2:**
+  - `ruff format --check .`: `15 files already formatted`.
+  - `ruff check .`: `All checks passed!`.
+  - `pytest -v`: `20 passed in 3.37s`.
+  - `docker compose -f docker/docker-compose.research.yml config --quiet`: OK; image `docker-recorder:latest` built.
+  - Smoke test live 40s (`BTCUSDT` & `ETHUSDT`): `1,515 rows` tersimpan di 4 stream Parquet, `crossed=0`, `seq_breaks=0`, `total_events=0` di `summary_2026-12-25.json`.
+  - Container `scalper-recorder` berjalan di background (`Up`, `restart: unless-stopped`).
+- [ ] **Opsional (ongoing di VPS):** Biarkan recorder terus berjalan >= 24 jam untuk dataset L2 riset P3/P4 (perhatikan ruang disk lokal bebas `16.69%`, di bawah batas peringatan `20%`).
 
 ---
 

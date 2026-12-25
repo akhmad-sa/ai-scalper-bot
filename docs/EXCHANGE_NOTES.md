@@ -1,6 +1,6 @@
 # EXCHANGE_NOTES.md — Verifikasi Dokumentasi Resmi Binance USDⓈ-M Futures
 
-Tanggal verifikasi: **`2026-12-24`**
+Tanggal verifikasi: **`2026-12-25`** *(diperbarui saat persiapan P2)*
 Sumber resmi utama: [Binance Developer Docs — USDS-M Futures](https://developers.binance.com/docs/derivatives/usds-margined-futures)
 Arsip data publik: [Binance Public Data Vision](https://data.binance.vision/)
 
@@ -16,7 +16,7 @@ Arsip data publik: [Binance Public Data Vision](https://data.binance.vision/)
 | **REST API** | `https://fapi.binance.com` | `https://demo-fapi.binance.com` *(referensi legacy: `https://testnet.binancefuture.com`)* | Dokumentasi terbaru mengarahkan USDS-M Futures Testnet ke lingkungan **Demo Trading** (`demo-fapi`). |
 | **WebSocket Market/User Streams** | `wss://fstream.binance.com` + routed path | `wss://demo-fstream.binance.com` + routed path | Lihat Bagian 2 untuk pemisahan `/public`, `/market`, `/private`. |
 | **WebSocket Order API (`ws-fapi`)** | `wss://ws-fapi.binance.com/ws-fapi/v1` | `wss://testnet.binancefuture.com/ws-fapi/v1` | **`[VERIFIKASI ULANG DI P7]`**: Pastikan URL `ws-fapi` aktif & kompatibel dengan API key dari dashboard Demo Trading (serta apakah ada host `demo-ws-fapi` baru). |
-| **Arsip Data Historis Publik** | `https://data.binance.vision/` | — | Path USDⓈ-M Futures: `data/futures/um/{daily,monthly}/{aggTrades,klines,bookDepth}/<SYMBOL>/...` (tiap `.zip` memiliki `.CHECKSUM`). |
+| **Arsip Data Historis Publik** | `https://data.binance.vision/` | — | Path USDⓈ-M Futures: `data/futures/um/{daily,monthly}/{aggTrades,klines,bookDepth}/<SYMBOL>/...` dan **`data/futures/um/monthly/fundingRate/<SYMBOL>/<SYMBOL>-fundingRate-<YYYY-MM>.zip`** (*fundingRate hanya tersedia bulanan, tidak ada harian*). Tiap `.zip` memiliki file pendamping `.CHECKSUM`. |
 
 Sumber:
 - Portal resmi: `https://developers.binance.com/docs/derivatives/usds-margined-futures`
@@ -46,6 +46,17 @@ Perilaku & aturan penting:
   3. Buang event buffer dengan `u < lastUpdateId`.
   4. Event pertama yang diaplikasikan harus memenuhi: `U <= lastUpdateId` **dan** `u >= lastUpdateId`.
   5. Untuk setiap event berikutnya, wajib memenuhi **`pu == previous_u`**. Bila tidak sama, terjadi gap → resync ulang dari langkah 2.
+
+### 2.1 Ringkasan Field Payload Stream Pasar (Data Publik P2)
+
+- **`depthUpdate` (`/public` — `{symbol}@depth@{100ms|250ms|500ms}`):**
+  - `e`: `"depthUpdate"`, `E`: event time (ms), `T`: transaction time (ms), `s`: symbol, `U`: first update ID, `u`: final update ID, `pu`: previous event's final update ID, `b`: bids `[[price, qty], ...]`, `a`: asks `[[price, qty], ...]`, `st`: symbol type (`1`=UM).
+- **`aggTrade` (`/market` — `{symbol}@aggTrade`):**
+  - `e`: `"aggTrade"`, `E`: event time (ms), `s`: symbol, `a`: aggregate trade ID, `p`: price (string), `q`: quantity (string), `f`: first trade ID, `l`: last trade ID, `T`: trade time (ms), `m`: buyer is maker (`true` = seller-initiated taker, `false` = buyer-initiated taker).
+- **`markPriceUpdate` (`/market` — `{symbol}@markPrice@1s`):**
+  - `e`: `"markPriceUpdate"`, `E`: event time (ms), `s`: symbol, `p`: mark price (string), `i`: index price (string), `P`: estimated settle price (string), `r`: funding rate (string), `T`: next funding time (ms), `st`: symbol type (`1`=UM).
+- **`openInterest` (REST polling — `GET /fapi/v1/openInterest?symbol=<SYMBOL>`, weight `1`):**
+  - `symbol`, `openInterest` (string), `time` (ms).
 
 Batas WebSocket Market Streams:
 - Maksimum **10 incoming messages per second** (termasuk `PING`, `PONG`, `SUBSCRIBE`, `UNSUBSCRIBE`). Pelanggaran → disconnect, berulang → IP ban.
@@ -152,6 +163,7 @@ Sumber:
   - `LOT_SIZE`: `minQty`, `maxQty`, `stepSize` → `(quantity - minQty) % stepSize == 0`
   - `MIN_NOTIONAL`: `price * quantity >= notional` (untuk `MARKET` order, bursa memakai harga referensi seperti mark price).
 - **`GET /fapi/v1/fundingInfo`**: Mengembalikan simbol yang memiliki penyesuaian khusus (`fundingIntervalHours`, `adjustedFundingRateCap`, `adjustedFundingRateFloor`). Simbol tanpa penyesuaian khusus tidak selalu muncul di response ini (default interval standar 8 jam).
+  - *Hasil verifikasi live `2026-12-25` (`https://fapi.binance.com/fapi/v1/fundingInfo`):* `BTCUSDT` dan `ETHUSDT` keduanya memiliki `fundingIntervalHours: 8`, `adjustedFundingRateCap: "0.00300"`, `adjustedFundingRateFloor: "-0.00300"`.
 
 Sumber:
 - `https://developers.binance.com/docs/derivatives/usds-margined-futures/general-info` & `market-data/rest-api/Exchange-Information` / `Get-Funding-Rate-Info`.
