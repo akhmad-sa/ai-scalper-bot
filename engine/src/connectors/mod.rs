@@ -1,7 +1,10 @@
 //! Exchange adapter trait and normalized market events (Binance MVP; Bybit/OKX/MT5 future).
 
+pub mod auth;
 pub mod binance;
 pub mod mt5_bridge;
+pub mod user_stream;
+pub mod ws_api;
 
 /// Normalized market events delivered from any exchange connector.
 #[derive(Debug, Clone)]

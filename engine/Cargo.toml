@@ -6,9 +6,13 @@ rust-version = "1.85"
 description = "Ultra-low latency execution engine (Hot Path) for AI Crypto Fast Scalper"
 
 [dependencies]
+base64 = "0.22"
+dotenvy = "0.15"
 futures-util = "0.3"
 hex = "0.4"
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries", "copy-dylibs"] }
+ring = "0.17"
+rusqlite = { version = "0.32", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }

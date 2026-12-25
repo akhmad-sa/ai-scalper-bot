@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
 Terakhir diperbarui: `2026-12-25`
-Fase aktif: **P6 — Selesai penuh (engine Rust mode `paper`, paritas `2.18e-11`, replay `p99 = 0.976 ms`; siap lanjut P7 testnet/risk uji teknis)**
+Fase aktif: **P7 — Selesai penuh (seluruh 6 chaos test lulus, mode default tetap `paper`; siap lanjut P8 Control Plane & Docker)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -22,7 +22,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 | **P4** | Training model & ekspor ONNX | Fase 3 | `[x]` Selesai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window tersedia |
 | **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[x]` Selesai (**`NO-GO`**) | `docs/GO_NOGO.md` terbit; holdout `2026-11-13..30` terpakai (no-tuning); dilarang ke modal riil |
 | **P6** | Engine inti Rust (mode paper) | Fase 4 | `[x]` Selesai | Paritas Rust vs Python (`2.183e-11`) & benchmark nyata (`p99 = 0.976 ms < 7 ms`) |
-| **P7** | Eksekusi testnet, risk & kill-switch | Fase 4 | `[ ]` Belum mulai | Seluruh chaos test lulus |
+| **P7** | Eksekusi testnet, risk & kill-switch | Fase 4 | `[x]` Selesai | Seluruh 6 chaos test lulus; allowlist demo/testnet aktif |
 | **P8** | Control Plane, dashboard & Docker | Fase 4 | `[ ]` Belum mulai | `docker compose up` bersih jalan mode paper; semua endpoint teruji |
 | **P9** | Shadow run 2–4 minggu | Fase 5 | `[ ]` Belum mulai | Minimal 2 minggu tanpa insiden kritis; keputusan live hanya oleh user |
 
@@ -158,17 +158,19 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 ---
 
 ### P7 — Eksekusi Testnet, Risk & Kill-Switch
-- [ ] Tambahkan eksekusi ke **Binance Demo/Testnet** (bukan akun riil).
-- [ ] WebSocket Order API (`ws-fapi`) untuk entry, cancel, close; **Algo Order** (`algoOrder.place` / `POST /fapi/v1/algoOrder` atau WS sesuai hasil verifikasi testnet) untuk `STOP_MARKET` / `TAKE_PROFIT_MARKET` / trailing di sisi exchange.
-- [ ] Tipe order: Post-Only (`GTX`) untuk Reversal dengan auto-chase terbatas; `IOC`/`MARKET` untuk Trend dan emergency close.
-- [ ] State machine order lengkap, `clientOrderId` & `clientAlgoId` idempoten, penanganan partial fill, reject (`-5022`, dll.), timeout, dan status tidak pasti.
-- [ ] Sinkronisasi `User Data Stream` melalui `/private` (`ORDER_TRADE_UPDATE`, `ALGO_UPDATE`, `ACCOUNT_UPDATE`).
-- [ ] Rekonsiliasi posisi saat start dan setiap reconnect; posisi terbuka tanpa stop harus segera diberi stop atau ditutup.
-- [ ] Kill-switch, daily max drawdown, consecutive loss cooldown, dan ATR position sizing (*fractional Kelly* nonaktif dulu).
-- [ ] Chaos test suite: putus koneksi WS, stop gagal dipasang, crash saat ada posisi terbuka, partial fill, dan `POST /kill` menutup semua posisi testnet.
-
-**Kriteria selesai P7:**
-- Seluruh chaos test lulus dan terdokumentasi dengan output perintah nyata.
+- [x] Tambahkan lapisan eksekusi **Binance Demo/Testnet** dengan allowlist host ketat (`connectors/auth.rs`: menolak host produksi `fapi.binance.com` / `ws-fapi.binance.com`, tidak pernah mencetak/me-log API key/secret, membaca hanya dari `config/.env`).
+- [x] WebSocket Order API (`connectors/ws_api.rs`): `order.place`, `algoOrder.place` (`STOP_MARKET`, `quantity` + **`reduceOnly=true`**, `triggerPrice` string sesuai D-021), `algoOrder.cancel`, `session.logon` (`Ed25519` + `HMAC-SHA256` per D-022), `OrderRateLimiter` (`<= max_order_rate_per_10s`).
+- [x] User Data Stream `/private` (`connectors/user_stream.rs`): parsing `ORDER_TRADE_UPDATE`, `ALGO_UPDATE`, `ACCOUNT_UPDATE`.
+- [x] State machine order idempoten (`oms/state_machine.rs`): `clientOrderId`/`clientAlgoId` deterministik, partial fill, `-5022` reject, auto-chase `GTX` terbatas, dan state `Unknown`.
+- [x] Persistensi **SQLite WAL** (`oms/journal.rs`, `data/state.db`) untuk crash recovery.
+- [x] Rekonsiliasi start & reconnect + emergency kill-all (`oms/reconcile.rs`): posisi tanpa stop segera diberi stop; bila stop gagal dipasang → segera ditutup darurat `reduceOnly=true`.
+- [x] Fix graceful `ws.close(None)` di `--live-paper`. Mode default tetap **`paper`**.
+- [x] **Verifikasi P7 (`scalper-rust:latest`):**
+  - `cargo fmt --all -- --check`: LULUS.
+  - `cargo clippy --all-targets -- -D warnings`: LULUS (0 warning).
+  - `cargo test --all-targets`: **`25 passed; 0 failed`** (`12 unit + 4 auth_and_guard + 6 chaos_execution + 2 exchange_filters + 1 golden_parity`).
+  - Seluruh 6 chaos test lulus: disconnect mid-order (`Unknown` + reconcile no duplicate), stop gagal dipasang (emergency close), crash recovery SQLite WAL, partial fill + `-5022` bounded auto-chase, emergency kill multi-asset, dan risk guardrails (`2%` DD, cooldown `3`/`30m`, ATR sizing, Kelly off).
+- [ ] *Catatan uji jaringan testnet nyata:* dijalankan manual oleh user setelah mengisi kredensial Demo/Testnet di `config/.env` (dan verifikasi field `triggerPrice` vs `stopPrice` terhadap respons testnet aktual).
 
 ---
 

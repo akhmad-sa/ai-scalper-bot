@@ -4,6 +4,10 @@
 //! queue position for Post-Only limit orders and dynamic slippage for IOC/Market orders.
 
 pub mod exchange_filters;
+pub mod executor;
+pub mod journal;
+pub mod reconcile;
+pub mod state_machine;
 
 use serde::Serialize;
 

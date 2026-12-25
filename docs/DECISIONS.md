@@ -39,7 +39,7 @@ Status dokumen: **Baseline MVP + Keputusan User P0** (penyimpangan hanya boleh b
 
 > Bisa dikonfirmasi sekarang atau tepat sebelum fase terkait dimulai (lihat detail di [GAPS.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/GAPS.md)):
 
-- **Calon D-021 — Standar Stop-Loss Algo Order (P7):** `quantity` + `reduceOnly=true` vs `closePosition=true` *(keputusan ditunda sampai sebelum P7)*.
-- **Calon D-022 — Jenis Kunci API WebSocket (P7):** `Ed25519` vs `HMAC-SHA256` *(keputusan ditunda sampai sebelum P7)*.
-- **Calon D-023 — Fitur Open Interest (P2/P3):** Tetap direkam & dipakai via polling REST 10–30 detik atau ditunda *(keputusan ditunda sampai sebelum P2)*.
+| **D-021** | 2026-12-25 | Standar Stop-Loss Algo Order (P7) | Menggunakan **`quantity` + `reduceOnly=true`** pada `STOP_MARKET` via Algo Order Service (`algoOrder.place` / `POST /fapi/v1/algoOrder`). | Sesuai arahan user P7; mendukung partial fill sizing secara presisi (mutually exclusive dengan `closePosition=true`). | Mengunci `Calon D-021` & G-07. | Disetujui (User, P7) |
+| **D-022** | 2026-12-25 | Jenis Kunci API WebSocket (P7) | Mendukung **`Ed25519` (`session.logon`)** maupun **`HMAC-SHA256`** (signing per frame) berdasarkan isi `config/.env`. | Fleksibel tanpa mengubah kode; `Ed25519` disarankan untuk mengurangi overhead signing di hot path. | Mengunci `Calon D-022` & G-10. | Disetujui (User, P7) |
+- **Calon D-023 — Fitur Open Interest (P2/P3):** Tetap direkam & dipakai via polling REST 10–30 detik atau ditunda *(dipakai aktif di P2 recorder via REST polling `15s`)*.
 - **D-024 — Usulan Teknis Lain di `GAPS.md` (Disetujui User, 2026-12-25):** Roadmap P0–P9 resmi dipakai (`docs/PROGRESS.md`), internal IPC memakai channel in-process tanpa ZeroMQ/SHM, stack dashboard MVP menggunakan FastAPI + Lightweight Charts (dengan opsi endpoint `/metrics` Prometheus), dan `Extreme Volatility` **selalu** memblokir entry baru tanpa memandang `strategy_override`.

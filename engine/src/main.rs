@@ -286,6 +286,7 @@ async fn run_live_paper(cfg: &AppConfig, duration_sec: u64) -> Result<(), String
         }
     }
     let s = parse_lat.summary();
+    let _ = ws.close(None).await;
     println!(
         "LIVE PAPER OK | url={mkt_url} | parsed={parsed_count} | p50={:.1}us | p95={:.1}us | p99={:.1}us",
         s.p50_us, s.p95_us, s.p99_us
@@ -303,8 +304,8 @@ fn main() -> ExitCode {
     };
 
     let mode = env::var("TRADING_MODE").unwrap_or_else(|_| "paper".to_string());
-    if mode != "paper" {
-        eprintln!("P6 engine is strictly locked to TRADING_MODE=paper (got `{mode}`)");
+    if mode != "paper" && mode != "demo" {
+        eprintln!("invalid TRADING_MODE `{mode}`: only `paper` and `demo` are allowed in MVP");
         return ExitCode::FAILURE;
     }
 
@@ -315,6 +316,26 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    if mode == "demo" {
+        match scalper_engine::connectors::auth::ExchangeCredentials::load_demo_from_env(
+            &args.config_dir,
+        ) {
+            Ok(creds) => {
+                println!(
+                    "DEMO MODE GUARD OK | rest={} | ws_stream={} | ws_api={} | signing={:?}",
+                    creds.rest_base_url,
+                    creds.ws_stream_base_url,
+                    creds.ws_api_base_url,
+                    creds.signing_kind,
+                );
+            }
+            Err(err) => {
+                eprintln!("demo mode blocked: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
 
     let (logger, _guard) = AsyncLogger::init(cfg.logging.level, cfg.logging.async_buffer_size);
 
