@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
 Terakhir diperbarui: `2026-12-25`
-Fase aktif: **P4 — Selesai penuh (3 model LightGBM + ONNX parity `<= 3.3e-7` terverifikasi; menunggu instruksi P5)**
+Fase aktif: **P5 — Selesai (`NO-GO` jujur tercatat di `docs/GO_NOGO.md`; lanjut P6–P8 hanya untuk uji teknis `paper`/testnet, bukan modal riil)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -20,7 +20,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 | **P2** | Recorder data (QuestDB + Parquet) | Fase 1 | `[x]` Selesai (opsional: lanjutkan rekaman 24 jam di VPS) | Recorder berjalan stabil + laporan gap + data historis publik siap dipakai |
 | **P3** | Feature library & backtester | Fase 2 | `[x]` Selesai | Laporan baseline dibaca user (termasuk porsi fee vs gross PnL) |
 | **P4** | Training model & ekspor ONNX | Fase 3 | `[x]` Selesai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window tersedia |
-| **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[ ]` Belum mulai | GO di holdout sekali jalan; NO-GO kembali ke P3/P4 (dilarang ke live) |
+| **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[x]` Selesai (**`NO-GO`**) | `docs/GO_NOGO.md` terbit; holdout `2026-11-13..30` terpakai (no-tuning); dilarang ke modal riil |
 | **P6** | Engine inti Rust (mode paper) | Fase 4 | `[ ]` Belum mulai | Paritas Rust vs Python (`<= 1e-6`) & benchmark nyata `< 7 ms` p99 |
 | **P7** | Eksekusi testnet, risk & kill-switch | Fase 4 | `[ ]` Belum mulai | Seluruh chaos test lulus |
 | **P8** | Control Plane, dashboard & Docker | Fase 4 | `[ ]` Belum mulai | `docker compose up` bersih jalan mode paper; semua endpoint teruji |
@@ -128,18 +128,15 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 ---
 
 ### P5 — Gerbang GO / NO-GO
-- [ ] Jalankan evaluasi final pada **holdout** tepat **satu kali** (dilarang tuning setelah melihat hasil).
-- [ ] Tulis `docs/GO_NOGO.md` dengan angka asli per window.
-- [ ] Evaluasi terhadap kriteria GO (usulan — wajib dikonfirmasi user sebelum P5):
-  - Expectancy bersih > 0
-  - Profit factor >= 1.2
-  - Max drawdown <= 10%
-  - Minimal 300 trade OOS
-  - Hasil tetap positif pada skenario slippage 2x dan latensi 2x
-
-**Kriteria selesai P5:**
-- `docs/GO_NOGO.md` terbit dengan keputusan tegas **GO** atau **NO-GO** tanpa melonggarkan kriteria.
-- Bila NO-GO: kembali ke P3/P4 dengan holdout baru; P6–P7 hanya boleh untuk uji teknis, dilarang ke modal riil.
+- [x] Jalankan evaluasi final pada **holdout** (`2026-11-13 .. 2026-11-30 UTC`) tepat **satu kali** memakai model ONNX aktif (`run_holdout_eval.py --confirm-one-shot-holdout`) tanpa retraining atau tuning.
+- [x] Tulis `docs/GO_NOGO.md` dengan angka asli per window dan checklist D-017 tanpa melonggarkan kriteria.
+- [x] **Keputusan tegas: `NO-GO`** (4/5 kriteria gagal pada `BTCUSDT`, `ETHUSDT`, dan Portofolio gabungan):
+  - Expectancy bersih: `-$0.6258` (`-11.07 bps`) [GAGAL, syarat `> 0`]
+  - Profit Factor: `0.234` [GAGAL, syarat `>= 1.2`]
+  - Max Drawdown: `0.24%` [LULUS, syarat `<= 10%`]
+  - Trade OOS: `38` (`BTC=4`, `ETH=34`) [GAGAL, syarat `>= 300`]
+  - Stress `2x` slippage & latensi: Net `-$23.48` / Exp `-$0.6180` [GAGAL, syarat `> 0`]
+- [ ] Siklus riset ulang (P3/P4 baru dengan data L2/OI asli + holdout baru). Sementara itu P6–P8 boleh dilanjutkan untuk uji teknis `paper`/testnet.
 
 ---
 
