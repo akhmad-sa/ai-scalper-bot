@@ -15,10 +15,13 @@ services:
     restart: unless-stopped
     environment:
       TRADING_MODE: "${TRADING_MODE:-paper}"
+      CONFIG_ENV_PATH: "/app/config/.env"
       CONTROL_API_BIND: "0.0.0.0"
       CONTROL_API_PORT: "8080"
       CONTROL_API_URL: "http://127.0.0.1:8080"
       CONTROL_API_TOKEN: "${CONTROL_API_TOKEN:-}"
+      DASHBOARD_USERNAME: "${DASHBOARD_USERNAME:-}"
+      DASHBOARD_PASSWORD: "${DASHBOARD_PASSWORD:-}"
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       TELEGRAM_ALLOWED_CHAT_IDS: "${TELEGRAM_ALLOWED_CHAT_IDS:-}"
       SQLITE_DB_PATH: "/app/data/state.db"
@@ -26,7 +29,7 @@ services:
     ports:
       # Bound strictly to host localhost (remote access via SSH tunnel or VPN only).
       - "127.0.0.1:${CONTROL_API_HOST_PORT:-8080}:8080"
-      - "127.0.0.1:${DASHBOARD_HOST_PORT:-8000}:8000"
+      - "127.0.0.1:${DASHBOARD_HOST_PORT:-8008}:8000"
     volumes:
       - ./config:/app/config:ro
       - ./models/active:/app/models/active:ro

@@ -28,6 +28,8 @@ chmod 600 config/.env
 Isi di `config/.env`:
 - `TRADING_MODE=paper` *(default; ubah ke `demo` hanya untuk uji Binance Demo/Testnet)*.
 - `CONTROL_API_TOKEN=<string acak minimal 32 karakter>` (contoh: `openssl rand -hex 32`).
+- `DASHBOARD_USERNAME=<username login dashboard>` dan `DASHBOARD_PASSWORD=<password kuat>`.
+- `DASHBOARD_HOST_PORT=8008` *(default agar tidak bentrok dengan servis lokal di port `8000`)*.
 - `TELEGRAM_ALLOWED_CHAT_IDS=<chat_id anda>` (opsional).
 - Pada dashboard bursa (saat uji Demo/Testnet): **matikan izin Withdrawal**, aktifkan **IP Whitelist**.
 
@@ -39,9 +41,9 @@ docker compose ps   # pastikan status: (healthy)
 
 Akses dashboard & Control Plane secara aman dari laptop melalui **SSH tunnel**:
 ```bash
-ssh -L 8000:127.0.0.1:8000 -L 8080:127.0.0.1:8080 ubuntu@<VPS_IP>
+ssh -L 8008:127.0.0.1:8008 -L 8080:127.0.0.1:8080 ubuntu@<VPS_IP>
 ```
-Buka `http://127.0.0.1:8000` di browser lokal.
+Buka `http://127.0.0.1:8008` di browser lokal lalu masuk dengan `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`.
 
 ## 5. Menjalankan Recorder Riset di Mesin / Kontainer Terpisah
 **Jangan** jalankan download data, backtest, atau training di dalam `scalper-live` (`AGENTS.md` #6).

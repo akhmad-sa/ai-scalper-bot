@@ -28,7 +28,12 @@
   </style>
 </head>
 <body>
-  <h1>AI Crypto Fast Scalper — Local Control Plane &amp; Trade Replay</h1>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
+    <h1 style="margin:0;">AI Crypto Fast Scalper — Local Control Plane &amp; Trade Replay</h1>
+    <form method="post" action="/logout" style="margin:0;">
+      <button type="submit" style="background:#334155;">Logout</button>
+    </form>
+  </div>
 
   <div class="controls">
     <button onclick="sendAction('start')">Start</button>
@@ -69,6 +74,7 @@
     async function refreshStatus() {
       try {
         const res = await fetch('/api/status');
+        if (res.status === 401) { window.location.href = '/login'; return; }
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'status error');
         const t = data.telemetry || {};
@@ -103,6 +109,7 @@
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body),
       });
+      if (res.status === 401) { window.location.href = '/login'; return; }
       const data = await res.json();
       document.getElementById('action-log').textContent = `[${res.status}] ${JSON.stringify(data, null, 2)}`;
       refreshStatus();
@@ -117,6 +124,7 @@
     async function loadReplay() {
       try {
         const res = await fetch('/api/replay');
+        if (res.status === 401) { window.location.href = '/login'; return; }
         const data = await res.json();
         if (data.note) document.getElementById('replay-note').textContent = data.note;
         if (!window.LightweightCharts) return;

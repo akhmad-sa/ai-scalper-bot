@@ -698,11 +698,9 @@ mod tests {
             .assets
             .iter()
             .any(|a| a.symbol == "BTCUSDT" && a.enabled));
-        assert!(cfg
-            .assets
-            .assets
-            .iter()
-            .any(|a| a.symbol == "ETHUSDT" && a.enabled));
+        // ETHUSDT may be toggled on/off in config/assets.yaml by the operator (D-004).
+        assert!(cfg.assets.assets.iter().any(|a| a.symbol == "ETHUSDT"));
+        assert!(cfg.assets.assets.iter().any(|a| a.enabled));
         assert!(cfg
             .assets
             .assets

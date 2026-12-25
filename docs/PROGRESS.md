@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
-Terakhir diperbarui: `2026-12-25`
-Fase aktif: **P8 — Selesai penuh (siap lanjut P9 Shadow Run; catatan: 1 unit test `repository_configs_are_valid` perlu keputusan terkait toggle `ETHUSDT: false`)**
+Terakhir diperbarui: `2026-12-26`
+Fase aktif: **P8 — Selesai penuh (seluruh 27 test Rust & 3 test UI lulus, login dashboard aktif; siap lanjut P9 Shadow Run)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -178,17 +178,18 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 - [x] Implementasikan Control Plane API (`engine/src/control/mod.rs`, `state.rs`, `reload.rs`): `/healthz` (minimal Docker healthcheck), `/start`, `/stop`, `/kill`, `/reload`, `/status`, `/metrics` (Prometheus), `/debug` dengan **Bearer Token** constant-time (`subtle::ConstantTimeEq`), fail-closed bila `CONTROL_API_TOKEN` kosong, dan bind host ke `127.0.0.1`.
 - [x] Integrasikan kontrol Telegram (`engine/src/control/telegram.rs`) dengan whitelist `chat_id`.
 - [x] Implementasikan hot reload atomik untuk config YAML dan model `.onnx` (validasi penuh + SHA-256 + dummy inference di luar write lock; config/model invalid ditolak `422` dan versi lama tetap aktif).
-- [x] Bangun dashboard lokal ringan (`ui/app.py`, `ui/static/index.html`, `ui/requirements.txt`): status aset, PnL, latensi `p50`/`p95`/`p99`, fill ratio, kontrol (token tetap server-side), dan **Interactive Trade Replay** (Lightweight Charts 4.2.1).
-- [x] Kemas dalam **1 kontainer live** multi-stage (`docker/Dockerfile.live`, `docker/supervisord.conf`, `docker-compose.yml`), SQLite WAL di volume `./data`, healthcheck, ukuran image **`346MB`**, panduan deploy AWS Tokyo (`docs/DEPLOY_AWS_TOKYO.md`).
+- [x] Bangun dashboard lokal ringan (`ui/app.py`, `ui/static/index.html`, `ui/requirements.txt`): status aset, PnL, latensi `p50`/`p95`/`p99`, fill ratio, kontrol (token tetap server-side), **Interactive Trade Replay** (Lightweight Charts 4.2.1), serta **proteksi login user/pass** (`DASHBOARD_USERNAME` & `DASHBOARD_PASSWORD` dari `config/.env`, constant-time `hmac.compare_digest`, cookie `HttpOnly` `SameSite=Lax`, fail-closed `503` bila kosong, `401` untuk `/api/*`, `/healthz` tetap publik untuk Docker healthcheck).
+- [x] Kemas dalam **1 kontainer live** multi-stage (`docker/Dockerfile.live`, `docker/supervisord.conf`, `docker-compose.yml` dengan default port dashboard `8008` agar tidak bentrok dengan layanan lokal di `8000`), SQLite WAL di volume `./data`, healthcheck, ukuran image **`346MB`**, panduan deploy AWS Tokyo (`docs/DEPLOY_AWS_TOKYO.md`).
 - [x] Fix bug shutdown deadlock yang tertangkap saat uji fail-closed (`engine/src/logging.rs` & `engine/src/main.rs`): `stderr` dikunci per baris agar `eprintln!` tidak deadlock saat writer menunggu, serta urutan drop LIFO `_guard` sebelum `logger` + cek `strong_count() == 1`.
-- [x] **Verifikasi P8:**
-  - Rust sebelum perubahan `config/assets.yaml` oleh user (`d5dde4f`): `cargo fmt --all -- --check` LULUS, `cargo clippy --all-targets -- -D warnings` LULUS, `cargo test --all-targets` **`26 passed; 0 failed`** (`12 unit + 4 auth_and_guard + 6 chaos_execution + 1 control_api + 2 exchange_filters + 1 golden_parity`).
-  - Rust setelah fix `AsyncLogger`: `cargo fmt` LULUS, `cargo clippy --all-targets -- -D warnings` LULUS, `logging::tests::drop_order_logger_before_or_after_guard_does_not_deadlock` LULUS (`stderr_not_blocked_ok`), seluruh 5 integration test (`14 passed`) LULUS, uji fail-closed `env -u CONTROL_API_TOKEN ... --serve` menghasilkan `control server failed: CONTROL_API_TOKEN must be set (fail-closed) when running --serve` (`FAIL_CLOSED_EXIT=1`).
-  - *Catatan:* `config::tests::repository_configs_are_valid` saat ini gagal (`assertion failed: ETHUSDT && a.enabled`) karena commit `d5dde4f` mengubah `config/assets.yaml` `ETHUSDT` menjadi `enabled: false`.
-  - Python UI (`python:3.12-slim`): `ruff check --config research/pyproject.toml ui` (`All checks passed!`), `ruff format --config research/pyproject.toml --check ui` (`2 files already formatted`), `PYTHONPATH=/work pytest -v ui/tests` (`2 passed`).
-  - Live Docker stack (`docker compose up -d` di mode `paper`): `HEALTH_STATUS=healthy`, `GET /healthz -> 200`, `GET /status` & `/metrics` tanpa token -> **`401`**, dengan token -> **`200`**, `POST /debug` -> `200`, UI `/healthz`, `/`, `/api/replay`, `/api/status` -> `200`, `/app/data/state.db{-shm,-wal}` aktif.
-  - Isolasi image (`AGENTS.md` #6): `/app` hanya berisi `bin/ config/ data/ models/ ui/` (tanpa `research/`), `BANNED_PRESENT= []` (tanpa `lightgbm`, `polars`, `numba`, `torch`, `scipy`, `sklearn`, `pyarrow`, `onnx`).
-- [ ] *Catatan opsional:* rebuild image `scalper-bot-scalper-live` agar container `scalper-live` yang sedang berjalan memuat fix `AsyncLogger` terbaru.
+- [x] Sesuaikan unit test `config::tests::repository_configs_are_valid` agar tidak mengunci toggle `ETHUSDT` (`config/assets.yaml` dibiarkan `ETHUSDT: enabled: false` sesuai keputusan operator).
+- [x] **Verifikasi P8 final (2026-12-26):**
+  - Rust: `cargo fmt --all -- --check` LULUS, `cargo clippy --all-targets -- -D warnings` LULUS, `cargo test --all-targets` **`27 passed; 0 failed`** (`13 unit + 4 auth_and_guard + 6 chaos_execution + 1 control_api + 2 exchange_filters + 1 golden_parity`).
+  - Python UI (`python:3.12-slim`): `ruff check --config research/pyproject.toml ui` (`All checks passed!`), `ruff format --config research/pyproject.toml --check ui` (`2 files already formatted`), `PYTHONPATH=/work pytest -v ui/tests` **`3 passed`** (fail-closed `503`, `401`/redirect `303`, login/logout + cookie `HttpOnly`).
+  - Image release `scalper-bot-scalper-live` rebuilt (`DOCKER_BUILD_OK`):
+    - Uji fail-closed `CONTROL_API_TOKEN` kosong pada image final: `control server failed: CONTROL_API_TOKEN must be set (fail-closed) when running --serve` (`FAIL_CLOSED_EXIT=1`).
+    - Probe HTTP login flow nyata (port sementara `18008`): `/healthz -> 200`, `/` tanpa login `-> 303 /login`, `/api/replay` tanpa login `-> 401`, `/login` salah `-> 401`, `/login` benar `-> 303 /`, `/` & `/api/replay` dengan cookie `-> 200`, `/logout -> 303 /login`, `/api/replay` setelah logout `-> 401`.
+  - Isolasi image (`AGENTS.md` #6): `/app` hanya berisi `bin/ config/ data/ models/ ui/` (tanpa `research/`), `BANNED_PRESENT= []`.
+- [ ] *Catatan operasional:* `scalper-recorder` dijalankan di VPS (tidak dijalankan lokal). Sebelum me-restart container `scalper-live` dengan image baru, pastikan `DASHBOARD_USERNAME` dan `DASHBOARD_PASSWORD` sudah diisi di `config/.env`.
 
 **Kriteria selesai P8:**
 - `docker compose up` dari clone bersih berjalan dalam mode `paper`.
