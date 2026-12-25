@@ -17,6 +17,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ml = [
+    "lightgbm>=4.3,<5.0",
+    "numpy>=1.26,<3.0",
+    "onnx>=1.16,<2.0",
+    "onnxruntime>=1.18,<2.0",
+    "onnxmltools>=1.12,<2.0",
+    "scikit-learn>=1.5,<2.0",
+    "scipy>=1.13,<2.0",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",

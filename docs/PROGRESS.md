@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
 Terakhir diperbarui: `2026-12-25`
-Fase aktif: **P3 — Selesai penuh (menunggu instruksi user setelah membaca laporan baseline untuk lanjut P4)**
+Fase aktif: **P4 — Selesai penuh (3 model LightGBM + ONNX parity `<= 3.3e-7` terverifikasi; menunggu instruksi P5)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -19,7 +19,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 | **P1** | Fondasi monorepo & konfigurasi | Fase 1 | `[x]` Selesai | Tidak ada secret di riwayat git; build & test Rust/Python lulus |
 | **P2** | Recorder data (QuestDB + Parquet) | Fase 1 | `[x]` Selesai (opsional: lanjutkan rekaman 24 jam di VPS) | Recorder berjalan stabil + laporan gap + data historis publik siap dipakai |
 | **P3** | Feature library & backtester | Fase 2 | `[x]` Selesai | Laporan baseline dibaca user (termasuk porsi fee vs gross PnL) |
-| **P4** | Training model & ekspor ONNX | Fase 3 | `[ ]` Belum mulai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window |
+| **P4** | Training model & ekspor ONNX | Fase 3 | `[x]` Selesai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window tersedia |
 | **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[ ]` Belum mulai | GO di holdout sekali jalan; NO-GO kembali ke P3/P4 (dilarang ke live) |
 | **P6** | Engine inti Rust (mode paper) | Fase 4 | `[ ]` Belum mulai | Paritas Rust vs Python (`<= 1e-6`) & benchmark nyata `< 7 ms` p99 |
 | **P7** | Eksekusi testnet, risk & kill-switch | Fase 4 | `[ ]` Belum mulai | Seluruh chaos test lulus |
@@ -109,18 +109,21 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 ---
 
 ### P4 — Training Model & Ekspor ONNX
-- [ ] Bangun pipeline `research/training` & `research/export` untuk **LightGBM**:
-  - Model *Follow the Trend*
-  - Model *Reversal*
-  - Model *Regime Detector*
-  - *(TCN hanya dipertimbangkan bila LightGBM sudah lolos dan ada alasan terukur.)*
-- [ ] Gunakan skema labeling **triple-barrier** yang memperhitungkan fee dan slippage.
-- [ ] Kalibrasi probabilitas model; pilih threshold `P` dari data **validasi** (bukan OOS). Angka `0.70` hanya titik awal.
-- [ ] Ekspor ke `models/active/{trend,reversal,regime}.onnx` beserta file metadata (urutan fitur, scaler, versi skema, hash model, rentang data latih).
-
-**Kriteria selesai P4:**
-- Output ONNX sama dengan prediksi model asli (toleransi `<= 1e-5`).
-- Laporan evaluasi OOS per window tersedia lengkap dan apa adanya.
+- [x] Bangun pipeline `research/training` & `research/export` untuk **LightGBM**:
+  - Model *Follow the Trend* (`trend.onnx` + `trend.meta.json`)
+  - Model *Reversal* (`reversal.onnx` + `reversal.meta.json`)
+  - Model *Regime Detector* (`regime.onnx` + `regime.meta.json`)
+  - *TCN tidak dilatih sesuai arahan (prioritas LightGBM dulu).*
+- [x] Gunakan skema labeling **triple-barrier** yang memperhitungkan fee & slippage (`Trend: 12.0 bps`, `Reversal: 8.0 bps`, `max_hold: 30 bars`).
+- [x] Kalibrasi probabilitas (*temperature scaling*) dan pilih threshold `P*` dari data **validasi** (split kronologis `train 75%` + purge/embargo `90` bar + `val 25%`, bukan OOS/holdout).
+- [x] Ekspor ke `models/active/{trend,reversal,regime}.onnx` (`zipmap=False`, opset `15`) beserta `*.meta.json` (urutan fitur, scaler, kalibrasi, threshold, SHA-256, rentang data, `training_proxy_mode`).
+- [x] **Verifikasi P4 (`scalper-ml:latest`):**
+  - `ruff check .`: `All checks passed!`.
+  - `ruff format --check .`: `37 files already formatted`.
+  - `pytest -v`: `36 passed, 1 warning in 6.74s` (termasuk `test_labels_triple_barrier.py`, `test_calibration.py`, `test_onnx_parity.py`).
+  - Parity LightGBM ↔ ONNX: `trend = 1.98e-07`, `reversal = 3.01e-07`, `regime = 3.30e-07` (semua jauh di bawah `1e-5`).
+  - Laporan OOS per window tersimpan di `data/reports/p4_training_report.{md,json}` (holdout `>= 2026-11-13 UTC` tetap terkunci).
+  - *Catatan jujur:* OOS saat ini masih negatif (`BTCUSDT auto`: `PF=0.407`, Net `-$546.48`; `ETHUSDT trend`: `PF=0.233`, Net `-$164.21`) pada data proxy (`is_l2_proxy=1.0`, `is_oi_proxy=1.0`).
 
 ---
 
