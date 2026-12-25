@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
 Terakhir diperbarui: `2026-12-25`
-Fase aktif: **P2 — Selesai penuh (recorder berjalan di background & data historis publik siap dipakai untuk P3)**
+Fase aktif: **P3 — Selesai penuh (menunggu instruksi user setelah membaca laporan baseline untuk lanjut P4)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -18,7 +18,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 | **P0** | Orientasi & audit DRP (tanpa kode) | Pra-Fase 1 | `[x]` Selesai | User menyetujui `GAPS.md` dan keputusan utama (`D-004`, `D-015`–`D-020`, `D-024`) |
 | **P1** | Fondasi monorepo & konfigurasi | Fase 1 | `[x]` Selesai | Tidak ada secret di riwayat git; build & test Rust/Python lulus |
 | **P2** | Recorder data (QuestDB + Parquet) | Fase 1 | `[x]` Selesai (opsional: lanjutkan rekaman 24 jam di VPS) | Recorder berjalan stabil + laporan gap + data historis publik siap dipakai |
-| **P3** | Feature library & backtester | Fase 2 | `[ ]` Belum mulai | Laporan baseline dibaca user (termasuk porsi fee vs gross PnL) |
+| **P3** | Feature library & backtester | Fase 2 | `[x]` Selesai | Laporan baseline dibaca user (termasuk porsi fee vs gross PnL) |
 | **P4** | Training model & ekspor ONNX | Fase 3 | `[ ]` Belum mulai | Output ONNX cocok model asli (`<= 1e-5`) & laporan OOS per window |
 | **P5** | Gerbang GO / NO-GO (holdout final) | Pra-Fase 4 | `[ ]` Belum mulai | GO di holdout sekali jalan; NO-GO kembali ke P3/P4 (dilarang ke live) |
 | **P6** | Engine inti Rust (mode paper) | Fase 4 | `[ ]` Belum mulai | Paritas Rust vs Python (`<= 1e-6`) & benchmark nyata `< 7 ms` p99 |
@@ -89,22 +89,22 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 ---
 
 ### P3 — Feature Library & Backtester
-- [ ] Implementasikan seluruh feature set DRP 4.1 (Trend & Reversal) secara **inkremental** dengan rumus terkunci di spesifikasi.
-- [ ] Bangun event-driven backtester di `research/backtest` (Python + Polars + Numba) dengan:
-  - Maker/taker fee (VIP 0 default: 0.02% / 0.05%, bisa dikonfigurasi).
-  - Funding rate (baca interval per simbol dari `fundingInfo`, bukan hardcode 8 jam bila berubah).
+- [x] Kunci spesifikasi fitur di `docs/FEATURE_SPEC.md` (`v1.0`, `f64`, warm-up, fallback proxy, holdout lock `>= 2026-11-13 UTC`).
+- [x] Implementasikan seluruh feature set DRP 4.1 (Trend & Reversal, 32 fitur/flag) secara **inkremental** & bebas look-ahead bias di `research/src/scalper_research/backtest/features.py`, lengkap dengan fallback proxy volume/taker delta (`is_l2_proxy=1.0`, `is_oi_proxy=1.0`).
+- [x] Bangun event-driven backtester di `research/src/scalper_research/backtest/engine.py` (Python + Polars) dengan:
+  - Maker/taker fee (VIP 0 default: `2.0` / `5.0` bps, BNB discount opsional).
+  - Funding rate dinamis membaca `funding_interval_hours` per simbol.
   - Simulasi antrean *limit order* (*queue position*) konservatif.
-  - Dynamic slippage & latensi order yang dapat diatur.
-- [ ] Implementasikan walk-forward rolling pada *n* window (bull trending, liquidation crash, sideways/choppy, high-volatility news) dengan **purge/embargo** antara In-Sample dan Out-of-Sample.
-- [ ] Sisihkan **holdout final** yang tidak boleh disentuh sampai P5.
-- [ ] Hitung seluruh metrik DRP 4.2 + jumlah trade + PnL bersih + porsi fee terhadap gross PnL.
-- [ ] Bangun strategi baseline rule-based (tanpa AI) sebagai pembanding.
-
-**Kriteria selesai P3:**
-- Test anti look-ahead lulus (mengubah data masa depan tidak mengubah fitur/sinyal masa lalu).
-- Perhitungan fee dan funding cocok dengan contoh hitungan manual.
-- Hasil backtest dapat direproduksi deterministik (seed & versi data tercatat).
-- User telah membaca laporan baseline termasuk porsi fee terhadap gross PnL.
+  - Dynamic slippage & latensi order yang dapat diatur (termasuk multiplier `2x` stress test).
+  - Risk check selaras `config/risk.yaml` (ATR sizing, daily max DD, cooldown, max notional).
+- [x] Implementasikan walk-forward rolling pada 8 window OOS (4 label rezim DRP) dengan **purge/embargo** (`15 + 60 = 75` bar) dan hard guard **holdout final** (`>= 2026-11-13 UTC`).
+- [x] Hitung seluruh metrik DRP 4.2 + jumlah trade + PnL bersih + porsi fee terhadap gross PnL/gross profit (`metrics.py`).
+- [x] Bangun baseline rule-based tanpa AI (`baseline.py`) dan jalankan pada *research pool* (`2026-09-01 .. 2026-11-12 UTC`) → laporan tersimpan di `data/reports/p3_baseline_report.{md,json}`.
+- [x] **Verifikasi P3:**
+  - `ruff format --check .`: `27 files already formatted`.
+  - `ruff check .`: `All checks passed!`.
+  - `pytest -v`: `31 passed in 3.32s` (termasuk anti look-ahead mutation test, rekonsiliasi manual fee/funding `8h` & `4h`, queue position, stress `2x`, holdout guard, purge/embargo, dan determinisme).
+- [ ] **Gate P3:** User membaca laporan baseline (terutama porsi fee `202%–292%` terhadap gross profit) sebelum lanjut ke **P4**.
 
 ---
 
