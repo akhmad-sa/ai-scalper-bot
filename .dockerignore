@@ -1,0 +1,11 @@
+# Abaikan hasil kompilasi Rust (penyebab utama error permission & build lambat)
+engine/target/
+**/target/
+
+# Abaikan data besar, venv, git, dan secret
+.git/
+data/
+research/.venv/
+**/__pycache__/
+config/.env
+*.pem
