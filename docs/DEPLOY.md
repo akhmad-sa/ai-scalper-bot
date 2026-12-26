@@ -113,7 +113,7 @@ df -h /
 ## 8. Akses Dashboard & Control Plane via SSH Tunnel
 Dari laptop lokal:
 ```bash
-ssh -N -L 8008:127.0.0.1:8008 -L 8080:127.0.0.1:8080 ubuntu@<VPS_IP>
+ssh -i "your-secret.pem" -N -L 8080:127.0.0.1:8080 -L 8008:127.0.0.1:8008 ubuntu@<VPS_IP>
 ```
 - Dashboard UI: `http://127.0.0.1:8008` (login dengan `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`).
 - Control Plane API: `http://127.0.0.1:8080` (wajib header `Authorization: Bearer <CONTROL_API_TOKEN>`).
@@ -123,14 +123,14 @@ ssh -N -L 8008:127.0.0.1:8008 -L 8080:127.0.0.1:8080 ubuntu@<VPS_IP>
 ## 9. Alur Tarik Data Parquet & Hot Reload Model `.onnx`
 1. **Tarik rekaman Parquet dari VPS ke mesin riset lokal:**
    ```bash
-   rsync -avz --progress ubuntu@<VPS_IP>:/opt/scalper-bot/data/market/ ./data/market/
+   rsync -avz -e "ssh -i your-secret.pem" ubuntu@<VPS_IP>:/opt/scalper-bot/data/market/ ./data/market/
    ```
 2. **Latih & evaluasi di mesin riset lokal** (jangan di VPS):
    - Verifikasi parity LightGBM vs ONNX `<= 1e-5`.
    - Hasilkan `models/active/{trend,reversal,regime}.{onnx,meta.json}` baru.
 3. **Kirim model baru ke VPS:**
    ```bash
-   scp models/active/*.onnx models/active/*.meta.json ubuntu@<VPS_IP>:/opt/scalper-bot/models/active/
+   scp -i your-secret.pem models/active/*.onnx models/active/*.meta.json ubuntu@<VPS_IP>:/opt/scalper-bot/models/active/
    ```
 4. **Hot reload atomik tanpa restart WebSocket:**
    ```bash

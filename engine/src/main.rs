@@ -6,9 +6,10 @@
 //!   and report measured p50/p95/p99 latency histograms honestly
 //! - `--live-paper`: connect read-only to routed Binance `/public` & `/market` WebSocket streams
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -297,6 +298,30 @@ async fn run_live_paper(cfg: &AppConfig, duration_sec: u64) -> Result<(), String
     Ok(())
 }
 
+fn load_dotenv_map(path: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if let Ok(iter) = dotenvy::from_path_iter(path) {
+        for item in iter.flatten() {
+            let trimmed = item.1.trim().to_string();
+            if !trimmed.is_empty() {
+                map.insert(item.0, trimmed);
+            }
+        }
+    }
+    map
+}
+
+fn resolve_setting(
+    process_env: Option<String>,
+    file_env: &HashMap<String, String>,
+    key: &str,
+) -> Option<String> {
+    process_env
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .or_else(|| file_env.get(key).cloned())
+}
+
 async fn run_control_server(
     cfg: AppConfig,
     args: &CliArgs,
@@ -304,25 +329,41 @@ async fn run_control_server(
     logger: &AsyncLogger,
 ) -> Result<(), String> {
     let env_path = args.config_dir.join(".env");
-    if env_path.exists() {
-        let _ = dotenvy::from_path(&env_path);
-    }
+    let file_env = load_dotenv_map(&env_path);
 
-    let token = env::var("CONTROL_API_TOKEN")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| {
-            "CONTROL_API_TOKEN must be set (fail-closed) when running --serve".to_string()
-        })?;
-    let bind_host = env::var("CONTROL_API_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let bind_port = env::var("CONTROL_API_PORT").unwrap_or_else(|_| "8080".to_string());
+    let token = resolve_setting(
+        env::var("CONTROL_API_TOKEN").ok(),
+        &file_env,
+        "CONTROL_API_TOKEN",
+    )
+    .ok_or_else(|| {
+        "CONTROL_API_TOKEN must be set (fail-closed) when running --serve".to_string()
+    })?;
+    let bind_host = resolve_setting(
+        env::var("CONTROL_API_BIND").ok(),
+        &file_env,
+        "CONTROL_API_BIND",
+    )
+    .unwrap_or_else(|| "127.0.0.1".to_string());
+    let bind_port = resolve_setting(
+        env::var("CONTROL_API_PORT").ok(),
+        &file_env,
+        "CONTROL_API_PORT",
+    )
+    .unwrap_or_else(|| "8080".to_string());
     let addr = format!("{bind_host}:{bind_port}");
 
-    let db_path = env::var("SQLITE_DB_PATH").unwrap_or_else(|_| "data/state.db".to_string());
+    let db_path = resolve_setting(env::var("SQLITE_DB_PATH").ok(), &file_env, "SQLITE_DB_PATH")
+        .unwrap_or_else(|| "data/state.db".to_string());
     let _journal = scalper_engine::oms::journal::SqliteJournal::open(&db_path)
         .map_err(|e| format!("failed to initialize SQLite WAL at `{db_path}`: {e}"))?;
 
-    let whitelist_raw = env::var("TELEGRAM_ALLOWED_CHAT_IDS").unwrap_or_default();
+    let whitelist_raw = resolve_setting(
+        env::var("TELEGRAM_ALLOWED_CHAT_IDS").ok(),
+        &file_env,
+        "TELEGRAM_ALLOWED_CHAT_IDS",
+    )
+    .unwrap_or_default();
     let whitelist = scalper_engine::control::telegram::parse_chat_id_whitelist(&whitelist_raw);
 
     let models = match ModelSuite::load_active(&args.models_dir) {
@@ -473,4 +514,55 @@ fn main() -> ExitCode {
         cfg.strategies.data.bar_timeframe,
     );
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{load_dotenv_map, resolve_setting};
+    use std::collections::HashMap;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn empty_process_env_falls_back_to_dotenv_file() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_path = std::env::temp_dir().join(format!("scalper_env_test_{nanos}.env"));
+        let write_res = fs::write(
+            &tmp_path,
+            "# comment\nCONTROL_API_TOKEN=token-from-dotenv-file\nEMPTY_KEY=\n",
+        );
+        assert!(write_res.is_ok());
+
+        let file_env = load_dotenv_map(&tmp_path);
+        let _ = fs::remove_file(&tmp_path);
+
+        assert_eq!(
+            resolve_setting(Some(String::new()), &file_env, "CONTROL_API_TOKEN").as_deref(),
+            Some("token-from-dotenv-file")
+        );
+        assert_eq!(
+            resolve_setting(Some("   ".to_string()), &file_env, "CONTROL_API_TOKEN").as_deref(),
+            Some("token-from-dotenv-file")
+        );
+        assert_eq!(
+            resolve_setting(
+                Some("override-from-shell".to_string()),
+                &file_env,
+                "CONTROL_API_TOKEN"
+            )
+            .as_deref(),
+            Some("override-from-shell")
+        );
+        assert_eq!(
+            resolve_setting(Some(String::new()), &file_env, "EMPTY_KEY"),
+            None
+        );
+        assert_eq!(
+            resolve_setting(None, &HashMap::new(), "CONTROL_API_TOKEN"),
+            None
+        );
+    }
 }

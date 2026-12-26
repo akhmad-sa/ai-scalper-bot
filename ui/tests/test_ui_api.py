@@ -2,14 +2,23 @@
 
 from pathlib import Path
 
+import httpx
 from fastapi.testclient import TestClient
 from ui.app import SESSION_COOKIE, create_app
 
 
-def _write_env(tmp_path: Path, user: str = "operator", pwd: str = "s3cr3t-pass") -> Path:
+def _write_env(
+    tmp_path: Path,
+    user: str = "operator",
+    pwd: str = "s3cr3t-pass",
+    control_token: str = "ctrl-token-test-1234567890",
+) -> Path:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        f"# test env\nDASHBOARD_USERNAME={user}\nDASHBOARD_PASSWORD={pwd}\n",
+        f"# test env\n"
+        f"DASHBOARD_USERNAME={user}\n"
+        f"DASHBOARD_PASSWORD={pwd}\n"
+        f"CONTROL_API_TOKEN={control_token}\n",
         encoding="utf-8",
     )
     return env_file
@@ -88,3 +97,40 @@ def test_login_logout_flow_and_authenticated_routes(tmp_path: Path, monkeypatch)
     assert out.status_code == 303
     assert out.headers["location"] == "/login"
     assert client.get("/api/replay").status_code == 401
+
+
+def test_api_status_proxy_unreachable_and_ok(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("CONTROL_API_TOKEN", "")
+    monkeypatch.setenv("DASHBOARD_USERNAME", "")
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "")
+    env_file = _write_env(tmp_path, "admin", "strong-pass-123", "token-from-dotenv")
+    client = TestClient(create_app(env_path=env_file))
+
+    login = client.post(
+        "/login",
+        data={"username": "admin", "password": "strong-pass-123"},
+        follow_redirects=False,
+    )
+    assert login.status_code == 303
+
+    async def _fail_get(self, url, headers=None, **kwargs):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _fail_get)
+    down = client.get("/api/status")
+    assert down.status_code == 503
+    assert "control plane unreachable" in down.json()["detail"]
+
+    captured: dict[str, str] = {}
+
+    async def _ok_get(self, url, headers=None, **kwargs):
+        captured["url"] = str(url)
+        captured["auth"] = (headers or {}).get("Authorization", "")
+        return httpx.Response(200, json={"running": True, "mode": "paper"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _ok_get)
+    up = client.get("/api/status")
+    assert up.status_code == 200
+    assert up.json() == {"running": True, "mode": "paper"}
+    assert captured["url"].endswith("/status")
+    assert captured["auth"] == "Bearer token-from-dotenv"
