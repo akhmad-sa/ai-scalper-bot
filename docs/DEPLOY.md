@@ -125,9 +125,68 @@ ssh -i "your-secret.pem" -N -L 8080:127.0.0.1:8080 -L 8008:127.0.0.1:8008 ubuntu
    ```bash
    rsync -avz -e "ssh -i your-secret.pem" ubuntu@<VPS_IP>:/opt/scalper-bot/data/market/ ./data/market/
    ```
-2. **Latih & evaluasi di mesin riset lokal** (jangan di VPS):
-   - Verifikasi parity LightGBM vs ONNX `<= 1e-5`.
-   - Hasilkan `models/active/{trend,reversal,regime}.{onnx,meta.json}` baru.
+2. **Latih & evaluasi di mesin riset lokal (jangan di VPS):**
+   - **Image riset ML lokal** (terpisah dari `scalper-live`, menggunakan `docker/Dockerfile.ml`):
+     ```bash
+     docker build -f docker/Dockerfile.ml -t scalper-ml:latest .
+     ```
+   - **Langkah A — Validasi baseline rule-based (P3, holdout terkunci):**
+     Jalankan walk-forward rolling (dengan purge `max_hold_bars` + embargo `60` bar) tanpa menyentuh holdout final untuk memastikan data, fitur, fee/funding, dan metrik sehat:
+     ```bash
+     docker run --rm -v "$PWD:/work" -w /work/research scalper-ml:latest \
+       python -m scalper_research.backtest.run_baseline \
+         --config-dir /work/config \
+         --historical-dir /work/data/historical \
+         --output-dir /work/data/reports \
+         --initial-equity 10000
+     ```
+     Output: `data/reports/p3_baseline_report.{md,json}`.
+   - **Langkah B — Training LightGBM, kalibrasi, evaluasi OOS, & ekspor ONNX (P4):**
+     Pipeline ini otomatis:
+     1. Memakai **hanya research pool** (holdout final diblokir `enforce_holdout_guard`).
+     2. Menghitung 32 fitur/flag `FEATURE_SPEC.md v1.0` secara kausal (tanpa look-ahead bias); `20` fitur numerik dipakai model (`MODEL_FEATURE_NAMES`).
+     3. Membuat label **triple-barrier** yang sudah memasukkan fee & slippage (`max_hold_bars=30`):
+        - `Trend`: taker entry/exit + `2.0 bps` slippage (`tp_atr_mult=2.0`, `sl_atr_mult=1.2`, `tp_cost_mult=2.5`, `sl_cost_mult=1.5`).
+        - `Reversal`: maker entry / taker exit + `1.0 bps` slippage (`tp_atr_mult=1.5`, `sl_atr_mult=1.0`, `tp_cost_mult=2.5`, `sl_cost_mult=1.5`).
+     4. Membagi setiap window IS secara kronologis: **`train 75%` + purge `30` bar + embargo `60` bar + `val 25%`**.
+     5. Melatih 3 model LightGBM (`trend`, `reversal`, `regime`), melakukan **temperature scaling**, dan memilih threshold `P*` dari slice **validasi** (bukan OOS/holdout).
+     6. Mengekspor ke `models/active/{trend,reversal,regime}.{onnx,meta.json}` (`opset=15`, `zipmap=False`, SHA-256, urutan fitur, temperatur, threshold, dan status proxy) dengan verifikasi **parity LightGBM vs ONNX `<= 1e-5`**.
+     ```bash
+     docker run --rm -v "$PWD:/work" -w /work/research scalper-ml:latest \
+       python -m scalper_research.training.run_training \
+         --config-dir /work/config \
+         --historical-dir /work/data/historical \
+         --models-dir /work/models/active \
+         --reports-dir /work/data/reports \
+         --initial-equity 10000 \
+         --seed 42
+     ```
+     Output:
+     - Artefak model: `models/active/{trend,reversal,regime}.{onnx,meta.json}`
+     - Laporan OOS (`normal_1x` & `stress_2x`): `data/reports/p4_training_report.{md,json}`
+   - **Langkah C — Verifikasi test & parity sebelum promosi:**
+     ```bash
+     docker run --rm -v "$PWD:/work" -w /work/research scalper-ml:latest \
+       sh -c "ruff check . && ruff format --check . && PYTHONPATH=/work/research/src pytest -v"
+     ```
+     Pastikan `max_abs_diff_vs_lgbm <= 1e-5` pada ketiga `*.meta.json` di `models/active/`.
+   - **Langkah D — Gerbang Holdout Final SATU KALI (P5 — wajib holdout baru untuk siklus riset baru):**
+     > Holdout `2026-11-13 .. 2026-11-30 UTC` **sudah terpakai (`NO-GO`)**. Jangan pernah tuning setelah melihat hasil holdout.
+     ```bash
+     docker run --rm -v "$PWD:/work" -w /work/research scalper-ml:latest \
+       python -m scalper_research.training.run_holdout_eval \
+         --config-dir /work/config \
+         --historical-dir /work/data/historical \
+         --models-dir /work/models/active \
+         --output-json /work/data/reports/p5_holdout_report.json \
+         --initial-equity 10000 \
+         --window-days 6 \
+         --confirm-one-shot-holdout
+     ```
+     Arsipkan model lama ke `models/archive/<YYYYMMDD>/` sebelum mengganti `models/active/`.
+     Syarat **`GO`** (`D-017`, seluruhnya wajib lulus): expectancy bersih `> $0`, Profit Factor `>= 1.2`, Max Drawdown `<= 10%`, trade OOS `>= 300`, dan `stress_2x` tetap positif (`net_pnl > 0` & `expectancy > 0`).
+   - **Langkah E — Cek cepat Golden Parity Rust (opsional bila `feature_names` atau fitur berubah):**
+     Pastikan `cargo test --test golden_parity` di `engine/` tetap lulus (`<= 1e-5`) sebelum menyalin model ke VPS.
 3. **Kirim model baru ke VPS:**
    ```bash
    scp -i your-secret.pem models/active/*.onnx models/active/*.meta.json ubuntu@<VPS_IP>:/opt/scalper-bot/models/active/
