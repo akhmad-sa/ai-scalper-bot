@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Crypto Fast Scalper — Control & Replay</title>
-  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+  <title>AI Crypto Fast Scalper — Control &amp; Trade Replay</title>
   <style>
     :root { color-scheme: dark; }
     body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 16px; background: #0f172a; color: #e2e8f0; }
-    h1 { font-size: 1.25rem; margin: 0 0 12px; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 12px; }
     .label { font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; }
@@ -17,21 +17,25 @@
     button { background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
     button.warn { background: #d97706; }
     button.danger { background: #dc2626; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    button.ghost { background: #334155; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin-top: 6px; }
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid #334155; }
-    #chart { height: 340px; width: 100%; margin-top: 8px; }
-    #conf-chart { height: 140px; width: 100%; margin-top: 8px; }
+    .scroll-box { max-height: 360px; overflow-y: auto; }
     .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #334155; }
     .ok { background: #15803d; }
+    .bad { background: #b91c1c; }
+    .exit-win { background: #0369a1; }
+    .exit-loss { background: #b45309; }
     .off { background: #475569; }
-    pre { background: #020617; padding: 8px; border-radius: 6px; overflow-x: auto; font-size: 0.78rem; }
+    .muted { font-size: 0.8rem; color: #94a3b8; margin-top: 4px; }
+    pre { background: #020617; padding: 8px; border-radius: 6px; overflow-x: auto; font-size: 0.78rem; margin: 8px 0 0; }
   </style>
 </head>
 <body>
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
-    <h1 style="margin:0;">AI Crypto Fast Scalper — Local Control Plane &amp; Trade Replay</h1>
+  <div class="topbar">
+    <h1>AI Crypto Fast Scalper — Local Control Plane &amp; Trade Replay</h1>
     <form method="post" action="/logout" style="margin:0;">
-      <button type="submit" style="background:#334155;">Logout</button>
+      <button type="submit" class="ghost">Logout</button>
     </form>
   </div>
 
@@ -59,18 +63,49 @@
   </div>
 
   <div class="card" style="margin-bottom:16px;">
-    <div class="label">Interactive Trade Replay (Candles, EMA/VWAP, Entry/Exit Markers &amp; AI Confidence)</div>
-    <div id="replay-note" style="font-size:0.8rem;color:#94a3b8;margin-top:4px;"></div>
-    <div id="chart"></div>
-    <div id="conf-chart"></div>
+    <div class="label">Trade Replay — Trade Results</div>
+    <div id="replay-note" class="muted">Loading…</div>
+    <div class="scroll-box">
+      <table>
+        <thead><tr><th>Time (UTC)</th><th>Symbol</th><th>Event</th><th>Details</th></tr></thead>
+        <tbody id="trades-body"><tr><td colspan="4">Loading…</td></tr></tbody>
+      </table>
+    </div>
   </div>
 
   <div class="card">
-    <div class="label">Last Action Output</div>
-    <pre id="action-log">Ready.</pre>
+    <div class="label">Last Action Output &amp; Recent Audit</div>
+    <pre id="action-log">Loading audit log…</pre>
   </div>
 
   <script>
+    function esc(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtUtcSec(tsSec) {
+      if (!tsSec) return '—';
+      return new Date(tsSec * 1000).toISOString().replace('T', ' ').slice(0, 19);
+    }
+
+    function fmtUtcMs(tsMs) {
+      if (!tsMs) return '—';
+      return new Date(tsMs).toISOString().replace('T', ' ').slice(0, 19);
+    }
+
+    function markerBadgeClass(text) {
+      const t = String(text || '').toUpperCase();
+      if (t.startsWith('LONG')) return 'ok';
+      if (t.startsWith('SHORT')) return 'bad';
+      if (t.startsWith('EXIT') && t.includes('+')) return 'exit-win';
+      if (t.startsWith('EXIT')) return 'exit-loss';
+      return 'off';
+    }
+
     async function refreshStatus() {
       try {
         const res = await fetch('/api/status');
@@ -91,15 +126,39 @@
 
         const rows = (data.assets || []).map(a => `
           <tr>
-            <td><strong>${a.symbol}</strong></td>
+            <td><strong>${esc(a.symbol)}</strong></td>
             <td><span class="badge ${a.enabled ? 'ok' : 'off'}">${a.enabled ? 'ON' : 'OFF'}</span></td>
-            <td>${a.leverage}x</td>
-            <td>$${a.max_notional_usd}</td>
-            <td>${a.strategy_override}</td>
+            <td>${esc(a.leverage)}x</td>
+            <td>$${esc(a.max_notional_usd)}</td>
+            <td>${esc(a.strategy_override)}</td>
           </tr>`).join('');
         document.getElementById('assets-body').innerHTML = rows || '<tr><td colspan="5">No assets</td></tr>';
       } catch (err) {
         document.getElementById('action-log').textContent = `Status error: ${err.message}`;
+      }
+    }
+
+    async function loadAuditLog() {
+      try {
+        const res = await fetch('/api/control/debug', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: '{}',
+        });
+        if (res.status === 401) { window.location.href = '/login'; return; }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'debug error');
+        const audit = Array.isArray(data.recent_audit) ? data.recent_audit : [];
+        if (!audit.length) {
+          document.getElementById('action-log').textContent = 'No control actions recorded since container start.';
+          return;
+        }
+        const lines = audit.slice().reverse().slice(0, 10).map(ev =>
+          `[${fmtUtcMs(ev.ts_ms)}] ${ev.actor} -> ${ev.action}: ${ev.detail}`
+        );
+        document.getElementById('action-log').textContent = lines.join('\n');
+      } catch (err) {
+        document.getElementById('action-log').textContent = `Audit load error: ${err.message}`;
       }
     }
 
@@ -121,40 +180,44 @@
       }
     }
 
-    async function loadReplay() {
+    async function loadReplayTrades() {
       try {
         const res = await fetch('/api/replay');
         if (res.status === 401) { window.location.href = '/login'; return; }
         const data = await res.json();
-        if (data.note) document.getElementById('replay-note').textContent = data.note;
-        if (!window.LightweightCharts) return;
+        const symbol = data.symbol || '—';
+        const tf = data.timeframe || '—';
+        const candlesCount = (data.candles || []).length;
+        const markers = Array.isArray(data.markers) ? data.markers : [];
+        document.getElementById('replay-note').textContent =
+          data.note || `${symbol} ${tf} | ${candlesCount} bars | ${markers.length} trade events`;
 
-        const chart = LightweightCharts.createChart(document.getElementById('chart'), {
-          layout: { background: { color: '#0f172a' }, textColor: '#cbd5e1' },
-          grid: { vertLines: { color: '#1e293b' }, horzLines: { color: '#1e293b' } },
-        });
-        const candles = chart.addCandlestickSeries();
-        candles.setData(data.candles || []);
-        if ((data.markers || []).length) candles.setMarkers(data.markers);
-        if ((data.ema_fast || []).length) {
-          chart.addLineSeries({ color: '#38bdf8', lineWidth: 1 }).setData(data.ema_fast);
+        if (!markers.length) {
+          document.getElementById('trades-body').innerHTML =
+            '<tr><td colspan="4" class="muted">No trade events recorded in data/replay/sample_trades.json yet.</td></tr>';
+          return;
         }
-        if ((data.vwap || []).length) {
-          chart.addLineSeries({ color: '#f59e0b', lineWidth: 1 }).setData(data.vwap);
-        }
-
-        const confChart = LightweightCharts.createChart(document.getElementById('conf-chart'), {
-          layout: { background: { color: '#0f172a' }, textColor: '#cbd5e1' },
-          grid: { vertLines: { color: '#1e293b' }, horzLines: { color: '#1e293b' } },
-        });
-        confChart.addLineSeries({ color: '#22c55e', lineWidth: 2 }).setData(data.confidence || []);
+        const rows = markers.slice().reverse().map(m => {
+          const text = String(m.text || 'EVENT');
+          const kind = text.split(' ')[0];
+          const cls = markerBadgeClass(text);
+          return `
+            <tr>
+              <td>${fmtUtcSec(m.time)}</td>
+              <td><strong>${esc(symbol)}</strong></td>
+              <td><span class="badge ${cls}">${esc(kind)}</span></td>
+              <td>${esc(text)}</td>
+            </tr>`;
+        }).join('');
+        document.getElementById('trades-body').innerHTML = rows;
       } catch (err) {
-        document.getElementById('replay-note').textContent = `Replay error: ${err.message}`;
+        document.getElementById('replay-note').textContent = `Replay load error: ${err.message}`;
       }
     }
 
     refreshStatus();
-    loadReplay();
+    loadReplayTrades();
+    loadAuditLog();
     setInterval(refreshStatus, 5000);
   </script>
 </body>

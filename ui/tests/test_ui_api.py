@@ -83,6 +83,9 @@ def test_login_logout_flow_and_authenticated_routes(tmp_path: Path, monkeypatch)
     assert idx.status_code == 200
     assert "Trade Replay" in idx.text
     assert "Logout" in idx.text
+    assert "lightweight-charts" not in idx.text
+    assert "trades-body" in idx.text
+    assert "/api/control/debug" in idx.text
 
     rep = client.get("/api/replay")
     assert rep.status_code == 200
