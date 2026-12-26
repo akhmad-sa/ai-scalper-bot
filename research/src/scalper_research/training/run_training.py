@@ -193,9 +193,9 @@ def main() -> None:
         est_slippage_bps=2.0,
         tp_atr_mult=2.0,
         sl_atr_mult=1.2,
-        tp_cost_mult=2.5,
+        tp_cost_mult=2.0,
         sl_cost_mult=1.5,
-        max_hold_bars=30,
+        max_hold_bars=120,
     )
     rev_barrier = BarrierConfig(
         entry_fee_bps=maker_bps,
@@ -203,9 +203,9 @@ def main() -> None:
         est_slippage_bps=1.0,
         tp_atr_mult=1.5,
         sl_atr_mult=1.0,
-        tp_cost_mult=2.5,
+        tp_cost_mult=2.0,
         sl_cost_mult=1.5,
-        max_hold_bars=30,
+        max_hold_bars=120,
     )
 
     active_assets = [a for a in cfg.assets.assets if a.enabled]
@@ -252,7 +252,21 @@ def main() -> None:
         "holdout_excluded_from_utc": "2026-11-13T00:00:00+00:00",
         "barriers": {
             "trend_round_trip_cost_bps": trend_barrier.round_trip_cost_bps,
+            "trend_tp_cost_mult": trend_barrier.tp_cost_mult,
+            "trend_sl_cost_mult": trend_barrier.sl_cost_mult,
+            "trend_expected_win_bps": (
+                trend_barrier.round_trip_cost_bps * trend_barrier.tp_cost_mult
+            ),
+            "trend_expected_loss_bps": (
+                trend_barrier.round_trip_cost_bps * trend_barrier.sl_cost_mult
+            ),
             "reversal_round_trip_cost_bps": rev_barrier.round_trip_cost_bps,
+            "reversal_tp_cost_mult": rev_barrier.tp_cost_mult,
+            "reversal_sl_cost_mult": rev_barrier.sl_cost_mult,
+            "reversal_expected_win_bps": rev_barrier.round_trip_cost_bps * rev_barrier.tp_cost_mult,
+            "reversal_expected_loss_bps": (
+                rev_barrier.round_trip_cost_bps * rev_barrier.sl_cost_mult
+            ),
             "max_hold_bars": trend_barrier.max_hold_bars,
         },
         "models_exported": {},
@@ -599,6 +613,9 @@ def main() -> None:
             val_summary["val_trades_at_thr"] = bundle.threshold.val_trades
             val_summary["val_precision_at_thr"] = bundle.threshold.val_precision
             val_summary["val_proxy_expectancy_bps"] = bundle.threshold.val_proxy_expectancy_bps
+            val_summary["threshold_is_fallback"] = bundle.threshold.is_fallback
+            val_summary["threshold_default"] = bundle.threshold.default_threshold
+            val_summary["threshold_grid_summary"] = bundle.threshold.grid_summary
 
         onnx_path, meta_path, max_diff = export_lightgbm_to_onnx(
             model=bundle.model,
@@ -614,11 +631,12 @@ def main() -> None:
             val_metrics=val_summary,
         )
         logger.info(
-            "exported %s (max_abs_diff=%.3e, temp=%.4f, thr=%.2f)",
+            "exported %s (max_abs_diff=%.3e, temp=%.4f, thr=%.2f, fallback=%s)",
             onnx_path,
             max_diff,
             bundle.calibration.temperature,
             sel_thr,
+            bundle.threshold.is_fallback if bundle.threshold else False,
         )
         report["models_exported"][model_name] = {
             "onnx_path": str(onnx_path),
@@ -642,25 +660,51 @@ def main() -> None:
         "- Holdout Locked (P5): `>= 2026-11-13 UTC` (tidak disentuh)",
         "- Proxy Mode: `is_l2_proxy=1.0`, `is_oi_proxy=1.0`",
         (
-            f"- Triple-Barrier Cost: Trend `{trend_barrier.round_trip_cost_bps:.1f}` bps / "
-            f"Reversal `{rev_barrier.round_trip_cost_bps:.1f}` bps / "
-            f"Max Hold `{trend_barrier.max_hold_bars}` bars"
+            f"- Triple-Barrier Cost: Trend `{trend_barrier.round_trip_cost_bps:.1f}` bps "
+            f"(TP `{trend_barrier.tp_cost_mult:.1f}x` / SL `{trend_barrier.sl_cost_mult:.1f}x`) "
+            f"/ Reversal `{rev_barrier.round_trip_cost_bps:.1f}` bps "
+            f"(TP `{rev_barrier.tp_cost_mult:.1f}x` / SL `{rev_barrier.sl_cost_mult:.1f}x`) "
+            f"/ Max Hold `{trend_barrier.max_hold_bars}` bars"
         ),
         "",
         "## Exported Models (`models/active/`)",
         "",
-        "| Model | Temp | Thr P* | LogLoss Before→After | Brier Before→After | ONNX max diff |",
-        "| :--- | ---: | ---: | :--- | :--- | ---: |",
+        (
+            "| Model | Temp | Thr P* | Fallback | Val Trades | "
+            "LogLoss Before→After | Brier Before→After | ONNX max diff |"
+        ),
+        "| :--- | ---: | ---: | :--- | ---: | :--- | :--- | ---: |",
     ]
     for name, info in report["models_exported"].items():
         vm = info["val_metrics"]
+        fb = "YES" if vm.get("threshold_is_fallback") else "no"
+        vt = vm.get("val_trades_at_thr", "n/a")
         md.append(
             f"| `{name}` | {info['temperature']:.3f} | {info['selected_threshold']:.2f} "
+            f"| `{fb}` | {vt} "
             f"| {vm['log_loss_before']:.4f} → {vm['log_loss_after']:.4f} "
             f"| {vm['brier_before']:.4f} → {vm['brier_after']:.4f} "
             f"| `{info['max_abs_diff_vs_lgbm']:.2e}` |"
         )
     md.append("")
+    for name, info in report["models_exported"].items():
+        grid_rows = info["val_metrics"].get("threshold_grid_summary")
+        if not grid_rows:
+            continue
+        md.extend(
+            [
+                f"### Validation Threshold Grid — `{name}`",
+                "",
+                "| Threshold | Val Trades | Precision | Proxy Exp (bps) |",
+                "| ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for gr in grid_rows:
+            md.append(
+                f"| {gr['threshold']:.2f} | {gr['trades']} "
+                f"| {gr['precision'] * 100:.1f}% | {gr['proxy_expectancy_bps']:.2f} |"
+            )
+        md.append("")
 
     for asset in active_assets:
         sym = asset.symbol

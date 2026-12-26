@@ -99,7 +99,7 @@ def train_and_calibrate_bundle(
     expected_win_bps: float | None = None,
     expected_loss_bps: float | None = None,
     cost_bps: float | None = None,
-    default_threshold: float = 0.70,
+    default_threshold: float = 0.58,
     seed: int = 42,
     n_estimators: int = 250,
 ) -> TrainedBundle:

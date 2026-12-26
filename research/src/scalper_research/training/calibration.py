@@ -78,6 +78,7 @@ class ThresholdSelection:
     val_precision: float
     val_proxy_expectancy_bps: float
     grid_summary: list[dict[str, float | int]]
+    is_fallback: bool = False
 
 
 def select_probability_threshold(
@@ -87,9 +88,9 @@ def select_probability_threshold(
     expected_win_bps: float,
     expected_loss_bps: float,
     cost_bps: float,
-    default_threshold: float = 0.70,
-    min_val_trades: int = 20,
-    grid: tuple[float, ...] = (0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85),
+    default_threshold: float = 0.58,
+    min_val_trades: int = 50,
+    grid: tuple[float, ...] = (0.55, 0.57, 0.59, 0.61, 0.63, 0.65, 0.68, 0.70),
 ) -> ThresholdSelection:
     """Choose optimal probability threshold strictly on the validation split.
 
@@ -149,6 +150,7 @@ def select_probability_threshold(
                 float(fallback_row["proxy_expectancy_bps"]) if fallback_row else 0.0
             ),
             grid_summary=summary,
+            is_fallback=True,
         )
 
     return ThresholdSelection(
@@ -158,4 +160,5 @@ def select_probability_threshold(
         val_precision=best_prec,
         val_proxy_expectancy_bps=best_exp,
         grid_summary=summary,
+        is_fallback=False,
     )
