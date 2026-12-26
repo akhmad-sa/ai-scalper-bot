@@ -1,7 +1,7 @@
 # PROGRESS.md — AI Crypto Fast Scalper
 
 Terakhir diperbarui: `2026-12-26`
-Fase aktif: **P8 — Selesai penuh (seluruh 27 test Rust & 3 test UI lulus, login dashboard aktif; siap lanjut P9 Shadow Run)**
+Fase aktif: **P9 — Tooling & dokumentasi selesai (siap Shadow Run 2–4 minggu; mode tetap `paper` / `P5 = NO-GO`)**
 Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 
 > Sumber kebenaran spesifikasi: [DRP.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/docs/DRP.md)
@@ -24,7 +24,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 | **P6** | Engine inti Rust (mode paper) | Fase 4 | `[x]` Selesai | Paritas Rust vs Python (`2.183e-11`) & benchmark nyata (`p99 = 0.976 ms < 7 ms`) |
 | **P7** | Eksekusi testnet, risk & kill-switch | Fase 4 | `[x]` Selesai | Seluruh 6 chaos test lulus; allowlist demo/testnet aktif |
 | **P8** | Control Plane, dashboard & Docker | Fase 4 | `[x]` Selesai | `docker compose up` bersih jalan mode paper (`healthy`); semua endpoint & `401` teruji; isolasi image bersih |
-| **P9** | Shadow run 2–4 minggu | Fase 5 | `[ ]` Belum mulai | Minimal 2 minggu tanpa insiden kritis; keputusan live hanya oleh user |
+| **P9** | Shadow run 2–4 minggu | Fase 5 | `[x]` Tooling siap (run 2–4 minggu ongoing) | Tooling laporan harian, `DEPLOY.md`, `PRELIVE_CHECKLIST.md` siap; keputusan live hanya oleh user |
 
 ---
 
@@ -190,6 +190,7 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
     - Probe HTTP login flow nyata (port sementara `18008`): `/healthz -> 200`, `/` tanpa login `-> 303 /login`, `/api/replay` tanpa login `-> 401`, `/login` salah `-> 401`, `/login` benar `-> 303 /`, `/` & `/api/replay` dengan cookie `-> 200`, `/logout -> 303 /login`, `/api/replay` setelah logout `-> 401`.
   - Isolasi image (`AGENTS.md` #6): `/app` hanya berisi `bin/ config/ data/ models/ ui/` (tanpa `research/`), `BANNED_PRESENT= []`.
 - [ ] *Catatan operasional:* `scalper-recorder` dijalankan di VPS (tidak dijalankan lokal). Sebelum me-restart container `scalper-live` dengan image baru, pastikan `DASHBOARD_USERNAME` dan `DASHBOARD_PASSWORD` sudah diisi di `config/.env`.
+- [x] *Fix insiden 2026-12-26 (lihat [changes.md](file:///c:/Users/FUJITSU/Documents/VPS_klopi/opt/scalper-bot/changes.md)):* Perbaiki fallback env kosong (`""`) → `config/.env` di `engine/src/main.rs` dan hapus default kosong `${VAR:-}` di `docker-compose.yml`, tambah test regresi Rust (`28 passed`) & UI (`4 passed`), rebuild `scalper-live` → status **`healthy`**, `CONTROL PLANE READY` (mode `paper`), dan `GET /api/status` terautentikasi **`200 OK`**.
 
 **Kriteria selesai P8:**
 - `docker compose up` dari clone bersih berjalan dalam mode `paper`.
@@ -198,10 +199,16 @@ Mode default: **`paper`** (testnet/demo saja; akun riil dilarang)
 ---
 
 ### P9 — Shadow Run (2–4 Minggu)
-- [ ] Bangun tooling laporan harian: PnL paper bersih, fill ratio, missed fill, adverse selection, latensi `p50`/`p95`/`p99`, RTT ke bursa, uptime, insiden, dan feature drift.
-- [ ] Buat laporan akhir perbandingan hasil shadow/paper terhadap ekspektasi backtest.
-- [ ] Susun checklist pra-live: izin withdrawal mati, IP whitelist VPS produksi, batas modal kecil, prosedur darurat.
-- [ ] **Tetap di mode `paper`/testnet.** Tidak mengaktifkan mode live.
+- [x] Bangun tooling laporan harian (`research/src/scalper_research/shadow_report/daily_report.py` + `tests/test_shadow_report.py`): PnL paper bersih (Gross, Fees, Funding, Net), trade count, win rate, profit factor, MDD, fill ratio, missed fills, adverse selection (bps), latensi internal `p50`/`p95`/`p99`, RTT bursa, uptime, daftar insiden (SQLite WAL + `gaps_*.jsonl` + `summary_*.json`), **feature drift monitor** (`|z-shift|` + PSI), dan tabel perbandingan paper vs ekspektasi backtest (`data/reports/p5_holdout_report.json`).
+- [x] Buat panduan deploy VPS AWS Tokyo `t3.micro` (Ubuntu 24.04 LTS, RAM 1 GB, swap 2 GB, `chrony`, Docker Engine + Compose v2, `--env-file config/.env`, SSH tunnel `8080`/`8008`, alur tarik Parquet & hot reload `.onnx` via `POST /reload`) di `docs/DEPLOY.md` (menggantikan `docs/DEPLOY_AWS_TOKYO.md`).
+- [x] Buat checklist pra-live & prosedur darurat (`POST /kill`, Telegram `/kill`, fallback manual exchange) di `docs/PRELIVE_CHECKLIST.md`.
+- [x] **Tetap di mode `paper`/testnet.** Tidak mengaktifkan mode live dan tidak mengubah `config/.env`.
+- [x] **Verifikasi P9 (`scalper-ml:latest`):**
+  - `ruff check src/scalper_research/shadow_report tests/test_shadow_report.py`: `All checks passed!`.
+  - `ruff format --check src/scalper_research/shadow_report tests/test_shadow_report.py`: `3 files already formatted`.
+  - `PYTHONPATH=/work/research/src pytest -v tests/test_shadow_report.py`: **`3 passed in 0.79s`**.
+  - Smoke test `daily_report` pada `data/` nyata (`2026-12-25`): `DAILY REPORT OK`, output `data/reports/shadow/daily_report_2026-12-25.{md,json}` (membaca `state.db`, `summary_2026-12-25.json`, `gaps_2026-12-25.jsonl`, dan `p5_holdout_report.json` dengan angka jujur & status `NO-GO`).
+- [ ] **Operasional berkelanjutan:** Jalankan shadow run minimal **2–4 minggu** tanpa insiden kritis & lakukan siklus riset ulang dengan data L2/OI asli untuk mendapatkan status **`GO`** pada holdout baru sebelum keputusan live oleh user.
 
 **Kriteria selesai P9:**
 - Minimal 2 minggu berjalan tanpa insiden kritis.
